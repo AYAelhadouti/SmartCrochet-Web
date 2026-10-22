@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "CrochetCounter",
+    "slug": "CrochetCounter",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/Mainlogo.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "scheme": "crochetcounter",
+    "splash": {
+      "image": "./assets/Mainlogo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.anonymous.CrochetCounter",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/Mainlogo.png",
+        "backgroundColor": "#ffffff"
+      },
+      "edgeToEdgeEnabled": true,
+      "package": "com.anonymous.CrochetCounter"
+    },
+    "web": {
+      "favicon": "./assets/Mainlogo.png"
+    },
+    "plugins": [
+      "expo-ble",
+      "expo-sqlite",
+      "expo-web-browser",
+      "expo-image-picker",
+      "react-native-ble-manager"
+    ]
+  }
+}
