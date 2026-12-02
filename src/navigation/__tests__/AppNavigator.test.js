@@ -26,6 +26,7 @@ jest.mock('../../screens/EditProjectScreen', () => 'EditProjectScreen', { virtua
 jest.mock('../../screens/Createsubprojectscreen', () => 'CreateSubprojectScreen', { virtual: true });
 jest.mock('../../screens/Subprojectdetailscreen', () => 'SubprojectDetailScreen', { virtual: true });
 jest.mock('../../screens/CounterScreen', () => 'CounterScreen', { virtual: true });
+jest.mock('../../screens/SessionHistoryScreen', () => 'SessionHistoryScreen', { virtual: true });
 
 const React = require('react');
 const TestRenderer = require('react-test-renderer');
@@ -37,7 +38,7 @@ describe('AppNavigator', () => {
     navigatorProps.length = 0;
   });
 
-  test('registers expected auth and main routes', async () => {
+  test('auth stack: routes, Login as initial screen, OTP options', async () => {
     await TestRenderer.act(async () => {
       TestRenderer.create(React.createElement(AppNavigator));
     });
@@ -47,12 +48,6 @@ describe('AppNavigator', () => {
       expect.arrayContaining(['Login', 'Register', 'OTPVerification', 'ForgotPassword', 'Main'])
     );
     expect(routeNames).not.toContain('EmailVerification');
-  });
-
-  test('uses Login as initial route and OTP route hidden header', async () => {
-    await TestRenderer.act(async () => {
-      TestRenderer.create(React.createElement(AppNavigator));
-    });
 
     expect(navigatorProps[0]).toEqual(
       expect.objectContaining({

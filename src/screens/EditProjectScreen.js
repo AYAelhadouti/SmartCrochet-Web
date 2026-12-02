@@ -1,3 +1,4 @@
+// src/screens/EditProjectScreen.js
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -46,6 +47,7 @@ export default function EditProjectScreen() {
         console.log('Chargement projet ID:', projectId);
         
         if (route.params?.projectData && typeof route.params.projectData === 'object') {
+          // Données passées en paramètres
           const project = route.params.projectData;
           setInitialProjectData(project);
           setFormData({
@@ -58,6 +60,7 @@ export default function EditProjectScreen() {
             status: project.status || 'active'
           });
         } else if (projectId) {
+          // Charger depuis la base de données
           const project = await getProjectById(projectId);
           if (project) {
             setInitialProjectData(project);
@@ -107,8 +110,9 @@ export default function EditProjectScreen() {
       const updates = {
         name: formData.name.trim(),
         description: formData.description.trim(),
-        targetStitches: formData.targetStitches ? parseInt(formData.targetStitches) : null,
-        targetRows: formData.targetRows ? parseInt(formData.targetRows) : null,
+        // Targets drive progress and the estimated finish date on the dashboard.
+        targetStitches: formData.targetStitches ? parseInt(formData.targetStitches, 10) || null : null,
+        targetRows: formData.targetRows ? parseInt(formData.targetRows, 10) || null : null,
         patternUrl: formData.patternUrl.trim(),
         notes: formData.notes.trim(),
         status: formData.status
@@ -162,7 +166,7 @@ export default function EditProjectScreen() {
               const result = await deleteProject(projectId);
               if (result.success) {
                 Alert.alert('✓', t('edit_project_delete_success'), [
-                  { text: 'OK', onPress: () => navigation.navigate('Projects') }
+                  { text: 'OK', onPress: () => navigation.navigate('Main', { screen: 'Projects' }) }
                 ]);
               } else {
                 Alert.alert(t('register_error_title'), result.message || (language === 'fr' ? 'Impossible de supprimer' : 'Unable to delete project'));
@@ -197,6 +201,7 @@ export default function EditProjectScreen() {
         style={styles.keyboardView}
       >
         <ScrollView contentContainerStyle={styles.scrollContent}>
+          {/* Header */}
           <View style={styles.header}>
             <TouchableOpacity 
               style={styles.backButton}
@@ -206,17 +211,21 @@ export default function EditProjectScreen() {
               <MaterialCommunityIcons name="arrow-left" size={24} color="#333" />
             </TouchableOpacity>
             <Text style={styles.title}>{t('edit_project_title')}</Text>
-            <LanguageToggle />
-            <TouchableOpacity 
-              style={styles.deleteButton}
-              onPress={handleDeleteProject}
-              disabled={isUpdating}
-            >
-              <MaterialCommunityIcons name="trash-can" size={22} color="#FF6B6B" />
-            </TouchableOpacity>
+            <View style={styles.headerRight}>
+              <LanguageToggle />
+              <TouchableOpacity
+                style={styles.deleteButton}
+                onPress={handleDeleteProject}
+                disabled={isUpdating}
+              >
+                <MaterialCommunityIcons name="trash-can" size={22} color="#FF6B6B" />
+              </TouchableOpacity>
+            </View>
           </View>
 
+          {/* Formulaire */}
           <View style={styles.form}>
+            {/* Project name */}
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Project name *</Text>
               <TextInput
@@ -228,6 +237,7 @@ export default function EditProjectScreen() {
               />
             </View>
 
+            {/* Description */}
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Description</Text>
               <TextInput
@@ -241,32 +251,33 @@ export default function EditProjectScreen() {
               />
             </View>
 
+            {/* Targets */}
             <View style={styles.row}>
               <View style={[styles.inputGroup, styles.halfWidth]}>
-                <Text style={styles.label}>Target stitches</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Ex: 1000"
-                  keyboardType="numeric"
-                  value={formData.targetStitches}
-                  onChangeText={(value) => handleInputChange('targetStitches', value)}
-                  editable={!isUpdating}
-                />
-              </View>
-              
-              <View style={[styles.inputGroup, styles.halfWidth]}>
-                <Text style={styles.label}>Target rows</Text>
+                <Text style={styles.label}>{t('edit_project_target_rows')}</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="Ex: 50"
                   keyboardType="numeric"
                   value={formData.targetRows}
-                  onChangeText={(value) => handleInputChange('targetRows', value)}
+                  onChangeText={(value) => handleInputChange('targetRows', value.replace(/[^0-9]/g, ''))}
+                  editable={!isUpdating}
+                />
+              </View>
+              <View style={[styles.inputGroup, styles.halfWidth]}>
+                <Text style={styles.label}>{t('edit_project_target_stitches')}</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ex: 1000"
+                  keyboardType="numeric"
+                  value={formData.targetStitches}
+                  onChangeText={(value) => handleInputChange('targetStitches', value.replace(/[^0-9]/g, ''))}
                   editable={!isUpdating}
                 />
               </View>
             </View>
 
+            {/* Status */}
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Project status</Text>
               <View style={styles.statusContainer}>
@@ -304,6 +315,7 @@ export default function EditProjectScreen() {
               </View>
             </View>
 
+            {/* Pattern link */}
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Pattern link (optional)</Text>
               <TextInput
@@ -315,6 +327,7 @@ export default function EditProjectScreen() {
               />
             </View>
 
+            {/* Notes */}
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Additional notes</Text>
               <TextInput
@@ -328,6 +341,7 @@ export default function EditProjectScreen() {
               />
             </View>
 
+            {/* Action buttons */}
             <View style={styles.actionButtons}>
               <TouchableOpacity 
                 style={[styles.cancelButton, isUpdating && styles.buttonDisabled]}
@@ -384,7 +398,6 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingVertical: 16,
     borderBottomWidth: 1,
@@ -394,15 +407,30 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   title: {
+    flex: 1,
     fontSize: 20,
     fontWeight: 'bold',
     color: '#333',
+    textAlign: 'center',
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   deleteButton: {
     padding: 8,
   },
   form: {
     padding: 20,
+  },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  halfWidth: {
+    flex: 1,
   },
   inputGroup: {
     marginBottom: 20,
@@ -424,14 +452,6 @@ const styles = StyleSheet.create({
   textArea: {
     height: 100,
     textAlignVertical: 'top',
-  },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  halfWidth: {
-    flex: 1,
   },
   statusContainer: {
     flexDirection: 'row',

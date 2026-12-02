@@ -1,8 +1,9 @@
+// src/screens/ConnectScreen.js
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
 import { Card, Button, List, ActivityIndicator } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import bleService from '../services/AuthService';
+import bleService from '../ble/SmartHookService';
 import useStore from '../store/useStore';
 import { useLanguage } from '../contexts/LanguageContext';
 import LanguageToggle from '../components/LanguageToggle';
@@ -12,20 +13,54 @@ export default function ConnectScreen() {
   const [devices, setDevices] = useState([]);
   const isConnected = useStore(state => state.isConnected);
   const deviceName = useStore(state => state.deviceName);
+  const setConnected = useStore(state => state.setConnected);
   const { t } = useLanguage();
 
   const startScan = async () => {
-    setIsScanning(true); setDevices([]);
-    bleService.scanForHook((device) => {
-      setDevices(prev => prev.some(d => d.id === device.id) ? prev : [...prev, device]);
-    });
+    setIsScanning(true);
+    setDevices([]);
+    try {
+      if (typeof bleService.findAndConnect === 'function') {
+        const peripheralId = await bleService.findAndConnect();
+        const fallbackDevice = { id: peripheralId, name: 'Smart_Hook', rssi: '--' };
+        setDevices([fallbackDevice]);
+        setConnected(true, fallbackDevice.name);
+      }
+    } catch (error) {
+      console.error('BLE scan/connect failed:', error);
+    } finally {
+      setIsScanning(false);
+    }
   };
-  const stopScan = () => { bleService.stopScan(); setIsScanning(false); };
-  const connectToDevice = async (device) => { await bleService.connectToDevice(device); setIsScanning(false); };
-  const disconnect = async () => { await bleService.disconnect(); };
+  const stopScan = () => {
+    if (typeof bleService.stopScan === 'function') bleService.stopScan();
+    setIsScanning(false);
+  };
+  const connectToDevice = async (device) => {
+    try {
+      if (typeof bleService.connectToDevice === 'function') {
+        await bleService.connectToDevice(device);
+      }
+      setConnected(true, device?.name || 'Smart_Hook');
+      setIsScanning(false);
+    } catch (error) {
+      console.error('BLE connect failed:', error);
+    }
+  };
+  const disconnect = async () => {
+    try {
+      if (typeof bleService.disconnect === 'function') {
+        await bleService.disconnect();
+      }
+      setConnected(false, null);
+    } catch (error) {
+      console.error('BLE disconnect failed:', error);
+    }
+  };
 
   return (
     <ScrollView style={styles.container}>
+      {/* Language toggle */}
       <View style={styles.langRow}><LanguageToggle /></View>
 
       <Card style={styles.statusCard}>

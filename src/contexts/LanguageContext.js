@@ -1,9 +1,12 @@
+// src/contexts/LanguageContext.js
 import React, { createContext, useContext, useState } from 'react';
 
 const translations = {
   en: {
+    // Language toggle
     langButton: 'FR',
 
+    // HomeScreen
     home_title: 'SmartCrochet',
     home_hello: 'Hello',
     home_subtitle: 'Ready to start a new project?',
@@ -26,6 +29,7 @@ const translations = {
     home_sign_in: 'Sign In',
     home_create_account: 'Create Account',
 
+    // LoginScreen
     login_title: 'SmartCrochet',
     login_subtitle: 'Automated Stitch Counting',
     login_form_title: 'Sign In',
@@ -59,6 +63,7 @@ const translations = {
     login_verification_banner: 'Email not verified.',
     login_resend_link: ' Resend verification',
 
+    // RegisterScreen
     register_title: 'Create Account',
     register_name_placeholder: 'Full name',
     register_email_placeholder: 'Email',
@@ -77,10 +82,11 @@ const translations = {
     register_error_password_short: 'Password must be at least 6 characters',
     register_error_password_match: 'Passwords do not match',
 
+    // ProfileScreen
     profile_user_not_signed: 'User not signed in',
     profile_sign_in: 'Sign In',
     profile_projects: 'Projects',
-    profile_stitches: 'Stitches',
+    profile_ongoing: 'Ongoing',
     profile_completed: 'Completed',
     profile_my_account: 'My Account',
     profile_edit_profile: 'Edit profile',
@@ -103,15 +109,41 @@ const translations = {
     profile_signed_out: 'Signed out',
     profile_signed_out_msg: 'You have been successfully signed out',
     profile_edit_coming: 'Edit profile',
-    profile_feature_soon: 'Feature coming soon!',
     profile_version: 'SmartCrochet v1.0.0',
-    profile_legal: 'Legal notice',
     profile_not_available: 'Not available',
     profile_invalid_date: 'Invalid date',
     profile_email_not_available: 'Email not available',
+    profile_data_title: 'Your data',
+    profile_export_db: 'Export SQLite database',
+    profile_backup: 'Back up now',
+    profile_restore: 'Restore backup',
+    profile_backup_hint: 'Your projects and history are saved to the cloud automatically a few seconds after each change. Offline changes are saved when you are back online.',
+    sync_backed_up: 'Saved to cloud',
+    sync_syncing: 'Saving to cloud…',
+    sync_pending: 'Changes waiting to save',
+    sync_offline: 'Offline, will save when back online',
+    sync_error: 'Cloud save problem. Tap to retry',
+    sync_checking: 'Checking cloud backup…',
+    sync_nothing_yet: 'Cloud backup on',
+    sync_just_now: 'just now',
+    sync_received: 'Updated from another device',
+    sync_downloading: 'Getting changes from another device…',
+    sync_waiting_session: 'New changes from another device after this session',
+    profile_backup_confirm_title: 'Back up',
+    profile_backup_confirm: 'Replace the cloud backup with the projects and history on this phone?',
+    profile_backup_done: 'Backup saved.',
+    profile_restore_confirm_title: 'Restore',
+    profile_restore_confirm: 'This replaces the projects and history in this browser with your last cloud backup.',
+    profile_restore_done: 'Data restored.',
+    profile_restore_empty: 'No cloud backup found for this account.',
+    profile_last_backup: 'Last backup:',
+    profile_no_backup_yet: 'No backup yet',
 
+    // CounterScreen
     counter_row: 'Row Counter',
     counter_stitch: 'Stitch Counter',
+    counter_current_row: 'Current row',
+    counter_current_stitch: 'Current stitch',
     counter_rows: 'Rows',
     counter_stitches: 'Stitches',
     counter_remove: 'Remove',
@@ -125,15 +157,37 @@ const translations = {
     counter_reset_msg: 'Reset rows and stitches to 0?',
     counter_reset_cancel: 'Cancel',
     counter_reset_confirm: 'Reset',
-    counter_ble_title: 'Crochet hook (Bluetooth)',
+    counter_ble_title: 'Smart Hook',
     counter_ble_status_off: 'Not connected',
     counter_ble_status_on: 'Connected',
     counter_ble_connect: 'Connect to Bluetooth',
     counter_ble_disconnect: 'Disconnect',
-    counter_ble_placeholder: 'Device pairing will connect here in a future update.',
-    counter_battery: 'Hook battery',
+    counter_ble_status_connecting: 'Connecting…',
+    counter_start_session_error: 'Could not start a session. Please try again.',
+    counter_end_session: 'End session',
+    counter_end_session_confirm_title: 'End session?',
+    counter_end_session_confirm_msg: 'Your current stitch and row counts will be saved to this session.',
+    session_bar_title: 'Session in progress',
+    session_bar_return: 'Return',
+
+    session_history_title: 'Session history',
+    session_history_button: 'Session history',
+    session_empty_title: 'No sessions yet',
+    session_empty_hint: 'Start a session from this project to see it listed here.',
+    session_delete_title: 'Delete session?',
+    session_delete_msg: 'This removes the session from history. This cannot be undone.',
+    session_delete: 'Delete',
+    session_in_progress: 'In progress',
+    session_stitches_label: 'Stitches',
+    session_rows_label: 'Rows',
+    session_duration_under_min: '< 1 min',
+    session_duration_minutes: '{n} min',
+    session_duration_hours: '{n} h',
+    session_duration_hours_mins: '{h}h {m}m',
+        counter_battery: 'Hook battery',
     counter_battery_low: 'Low battery - please charge the hook',
 
+    // ProjectsScreen
     projects_title: 'My Projects',
     projects_delete_title: 'Delete project',
     projects_delete_msg: 'Are you sure you want to delete',
@@ -148,27 +202,74 @@ const translations = {
     projects_create_first: 'Create your first project',
     projects_new: 'New Project',
     projects_loading: 'Loading...',
+    projects_filter_title: 'Filter projects',
+    projects_filter_all: 'All',
+    projects_filter_empty: 'Nothing here',
+    projects_filter_empty_hint: 'No projects match this filter',
 
+    // AnalyticsScreen
     analytics_title: 'Analytics Dashboard',
     analytics_day: 'Day',
     analytics_week: 'Week',
     analytics_month: 'Month',
     analytics_year: 'Year',
+    analytics_demo_badge: 'Demo data',
+    analytics_demo_target: 'demo target',
+    analytics_no_sessions_hint: 'No counter activity in this period. Start a session on a project or part, then tap + or connect your Smart Hook to record stitches.',
+    analytics_all_projects: 'All projects',
+    analytics_live_session: 'Live session',
+    analytics_simulate: 'Simulate live session',
+    analytics_stop_sim: 'Stop',
+    analytics_sim_hint: 'No Smart Hook connected. Run a simulated session to see the dashboard update live.',
+    analytics_stitches: 'Stitches',
+    analytics_rows: 'Rows',
+    analytics_sessions: 'sessions',
+    analytics_avg: 'avg',
+    analytics_best: 'best',
+    analytics_speed_unit: 'st/min',
+    analytics_elapsed: 'Elapsed',
+    analytics_current_speed: 'Last minute',
+    analytics_stitches_over_time: 'Stitches over time',
+    analytics_speed_trend: 'Crochet speed',
+    analytics_progress: 'Project progress',
+    analytics_time_left: 'left',
+    analytics_eta: 'ETA',
+    analytics_done: 'Completed',
+    analytics_no_target: 'No target set',
+    analytics_not_enough_data: 'Not enough data for an estimate',
+    analytics_no_projects: 'No projects yet',
+    analytics_history: 'Stitch history',
+    analytics_recent_sessions: 'Recent sessions',
+    analytics_no_data: 'No stitches in this period',
+    analytics_speed_need_minute: 'Count for at least 1 minute in a session to measure your speed',
+    analytics_speed_one_point: 'Only one measurement so far. Keep counting to see your trend.',
+    stitch_sc: 'Single (sc)',
+    stitch_hdc: 'Half double (hdc)',
+    stitch_dc: 'Double (dc)',
+    stitch_tr: 'Treble (tr)',
+    stitch_ch: 'Chain (ch)',
+    stitch_sl: 'Slip (sl st)',
 
+    // CreateProjectScreen
     create_project_title: 'New Project',
     create_project_save: 'Save',
     create_project_cancel: 'Cancel',
 
+    // EditProjectScreen
     edit_project_title: 'Edit Project',
     edit_project_save: 'Save',
     edit_project_cancel: 'Cancel',
 
+    // ConnectScreen
     connect_title: 'Connect',
 
+    // PatternScreen
     pattern_title: 'Pattern',
 
+    // OTPVerificationScreen
     otp_title: 'Verify Email',
 
+    // Tab labels (dynamic)
     tab_home: 'Home',
     tab_projects: 'Projects',
     tab_pattern: 'Pattern',
@@ -176,6 +277,7 @@ const translations = {
     tab_profile: 'Profile',
     loading: 'Loading...',
 
+    // CreateProjectScreen
     create_project_name_label: 'Project name *',
     create_project_name_placeholder: 'Ex: Winter scarf',
     create_project_desc_label: 'Description',
@@ -196,6 +298,7 @@ const translations = {
     example_blanket: 'Blanket',
     example_amigurumi: 'Amigurumi',
 
+    // EditProjectScreen
     edit_project_name_label: 'Project name *',
     edit_project_desc_label: 'Description',
     edit_project_target_stitches: 'Target stitches',
@@ -210,11 +313,28 @@ const translations = {
     edit_project_success: 'Project updated successfully!',
     edit_project_delete_success: 'Project deleted!',
 
+    // Subproject screens
     subproject_new: 'New Part',
     subproject_delete_title: 'Delete Part',
     subproject_delete_confirm: 'Delete',
     subproject_delete_cancel: 'Cancel',
 
+    // General
+    error_title: 'Error',
+    success_title: 'Success',
+    cancel: 'Cancel',
+    save: 'Save',
+    delete: 'Delete',
+    edit: 'Edit',
+    back: 'Back',
+    ok: 'OK',
+
+    // Web-only
+    profile_stitches: 'Stitches',
+    profile_feature_soon: 'Feature coming soon!',
+    profile_legal: 'Legal notice',
+    counter_ble_placeholder: 'Device pairing will connect here in a future update.',
+    counter_battery: 'Hook battery',
     web_auth_headline: 'Every stitch, counted for you.',
     web_auth_sub: 'Connect your smart crochet hook, follow your pattern row by row and never lose your place again.',
     web_feature_count: 'Automatic stitch & row counting',
@@ -228,20 +348,14 @@ const translations = {
     web_shortcut_stitch: 'stitch',
     web_shortcut_row: 'row',
     web_open: 'Open',
-
-    error_title: 'Error',
-    success_title: 'Success',
-    cancel: 'Cancel',
-    save: 'Save',
-    delete: 'Delete',
-    edit: 'Edit',
-    back: 'Back',
-    ok: 'OK',
+    web_ble_unsupported: 'Bluetooth needs Chrome or Edge on desktop or Android (HTTPS or localhost).',
   },
 
   fr: {
+    // Language toggle
     langButton: 'EN',
 
+    // HomeScreen
     home_title: 'SmartCrochet',
     home_hello: 'Bonjour',
     home_subtitle: 'Prêt à commencer un nouveau projet?',
@@ -264,6 +378,7 @@ const translations = {
     home_sign_in: 'Se connecter',
     home_create_account: 'Créer un compte',
 
+    // LoginScreen
     login_title: 'SmartCrochet',
     login_subtitle: 'Comptage automatique des points',
     login_form_title: 'Connexion',
@@ -297,6 +412,7 @@ const translations = {
     login_verification_banner: 'Email non vérifié.',
     login_resend_link: ' Renvoyer la vérification',
 
+    // RegisterScreen
     register_title: 'Créer un compte',
     register_name_placeholder: 'Nom complet',
     register_email_placeholder: 'Email',
@@ -315,10 +431,11 @@ const translations = {
     register_error_password_short: 'Le mot de passe doit contenir au moins 6 caractères',
     register_error_password_match: 'Les mots de passe ne correspondent pas',
 
+    // ProfileScreen
     profile_user_not_signed: 'Utilisateur non connecté',
     profile_sign_in: 'Se connecter',
     profile_projects: 'Projets',
-    profile_stitches: 'Points',
+    profile_ongoing: 'En cours',
     profile_completed: 'Terminés',
     profile_my_account: 'Mon compte',
     profile_edit_profile: 'Modifier le profil',
@@ -341,15 +458,41 @@ const translations = {
     profile_signed_out: 'Déconnecté',
     profile_signed_out_msg: 'Vous avez été déconnecté avec succès',
     profile_edit_coming: 'Modifier le profil',
-    profile_feature_soon: 'Fonctionnalité à venir!',
     profile_version: 'SmartCrochet v1.0.0',
-    profile_legal: 'Mentions légales',
     profile_not_available: 'Non disponible',
     profile_invalid_date: 'Date invalide',
     profile_email_not_available: 'Email non disponible',
+    profile_data_title: 'Vos données',
+    profile_export_db: 'Exporter la base SQLite',
+    profile_backup: 'Sauvegarder maintenant',
+    profile_restore: 'Restaurer la sauvegarde',
+    profile_backup_hint: 'Vos projets et votre historique sont sauvegardés automatiquement dans le nuage quelques secondes après chaque changement. Les changements hors ligne sont envoyés dès le retour de la connexion.',
+    sync_backed_up: 'Sauvegardé dans le nuage',
+    sync_syncing: 'Sauvegarde en cours…',
+    sync_pending: 'Changements en attente',
+    sync_offline: 'Hors ligne, sauvegarde au retour de la connexion',
+    sync_error: 'Problème de sauvegarde. Touchez pour réessayer',
+    sync_checking: 'Vérification de la sauvegarde…',
+    sync_nothing_yet: 'Sauvegarde cloud activée',
+    sync_just_now: 'à l\'instant',
+    sync_received: 'Mis à jour depuis un autre appareil',
+    sync_downloading: 'Récupération des changements d\'un autre appareil…',
+    sync_waiting_session: 'Changements d\'un autre appareil après cette session',
+    profile_backup_confirm_title: 'Sauvegarder',
+    profile_backup_confirm: 'Remplacer la sauvegarde cloud par les projets et l\'historique de ce téléphone?',
+    profile_backup_done: 'Sauvegarde enregistrée.',
+    profile_restore_confirm_title: 'Restaurer',
+    profile_restore_confirm: 'Cela remplace les projets et l\'historique de ce navigateur par la dernière sauvegarde cloud.',
+    profile_restore_done: 'Données restaurées.',
+    profile_restore_empty: 'Aucune sauvegarde cloud pour ce compte.',
+    profile_last_backup: 'Dernière sauvegarde:',
+    profile_no_backup_yet: 'Aucune sauvegarde',
 
+    // CounterScreen
     counter_row: 'Compteur de rangs',
     counter_stitch: 'Compteur de points',
+    counter_current_row: 'Rang actuel',
+    counter_current_stitch: 'Point actuel',
     counter_rows: 'Rangs',
     counter_stitches: 'Points',
     counter_remove: 'Retirer',
@@ -363,15 +506,37 @@ const translations = {
     counter_reset_msg: 'Remettre rangs et points à 0?',
     counter_reset_cancel: 'Annuler',
     counter_reset_confirm: 'Réinitialiser',
-    counter_ble_title: 'Crochet (Bluetooth)',
+    counter_ble_title: 'Smart Hook',
     counter_ble_status_off: 'Non connecté',
     counter_ble_status_on: 'Connecté',
     counter_ble_connect: 'Connecter le Bluetooth',
     counter_ble_disconnect: 'Déconnecter',
-    counter_ble_placeholder: 'L’appairage de l’appareil sera ajouté dans une prochaine mise à jour.',
-    counter_battery: 'Batterie du crochet',
+    counter_ble_status_connecting: 'Connexion…',
+    counter_start_session_error: 'Impossible de démarrer une session. Réessayez.',
+    counter_end_session: 'Terminer la session',
+    counter_end_session_confirm_title: 'Terminer la session?',
+    counter_end_session_confirm_msg: 'Les comptes de rangs et de points seront enregistrés pour cette session.',
+    session_bar_title: 'Session en cours',
+    session_bar_return: 'Revenir',
+
+    session_history_title: 'Historique des sessions',
+    session_history_button: 'Historique des sessions',
+    session_empty_title: 'Aucune session',
+    session_empty_hint: 'Démarrez une session depuis ce projet pour la voir ici.',
+    session_delete_title: 'Supprimer la session?',
+    session_delete_msg: 'La session sera retirée de l’historique. Action irréversible.',
+    session_delete: 'Supprimer',
+    session_in_progress: 'En cours',
+    session_stitches_label: 'Points',
+    session_rows_label: 'Rangs',
+    session_duration_under_min: '< 1 min',
+    session_duration_minutes: '{n} min',
+    session_duration_hours: '{n} h',
+    session_duration_hours_mins: '{h} h {m} min',
+        counter_battery: 'Batterie du crochet',
     counter_battery_low: 'Batterie faible - veuillez recharger le crochet',
 
+    // ProjectsScreen
     projects_title: 'Mes projets',
     projects_delete_title: 'Supprimer le projet',
     projects_delete_msg: 'Êtes-vous sûr de vouloir supprimer',
@@ -386,27 +551,74 @@ const translations = {
     projects_create_first: 'Créez votre premier projet',
     projects_new: 'Nouveau projet',
     projects_loading: 'Chargement...',
+    projects_filter_title: 'Filtrer les projets',
+    projects_filter_all: 'Tous',
+    projects_filter_empty: 'Rien ici',
+    projects_filter_empty_hint: 'Aucun projet pour ce filtre',
 
+    // AnalyticsScreen
     analytics_title: 'Tableau de bord analytique',
     analytics_day: 'Jour',
     analytics_week: 'Semaine',
     analytics_month: 'Mois',
     analytics_year: 'Année',
+    analytics_demo_badge: 'Données de démo',
+    analytics_demo_target: 'objectif démo',
+    analytics_no_sessions_hint: 'Aucune activité sur cette période. Démarrez une session sur un projet ou une partie, puis appuyez sur + ou connectez votre Smart Hook pour enregistrer des points.',
+    analytics_all_projects: 'Tous les projets',
+    analytics_live_session: 'Session en direct',
+    analytics_simulate: 'Simuler une session',
+    analytics_stop_sim: 'Arrêter',
+    analytics_sim_hint: 'Aucun Smart Hook connecté. Lancez une session simulée pour voir le tableau de bord se mettre à jour en direct.',
+    analytics_stitches: 'Points',
+    analytics_rows: 'Rangs',
+    analytics_sessions: 'sessions',
+    analytics_avg: 'moy.',
+    analytics_best: 'record',
+    analytics_speed_unit: 'pts/min',
+    analytics_elapsed: 'Durée',
+    analytics_current_speed: 'Dernière minute',
+    analytics_stitches_over_time: 'Points dans le temps',
+    analytics_speed_trend: 'Vitesse de crochet',
+    analytics_progress: 'Progression des projets',
+    analytics_time_left: 'restantes',
+    analytics_eta: 'Fin estimée',
+    analytics_done: 'Terminé',
+    analytics_no_target: 'Aucun objectif défini',
+    analytics_not_enough_data: 'Pas assez de données pour estimer',
+    analytics_no_projects: 'Aucun projet',
+    analytics_history: 'Historique des points',
+    analytics_recent_sessions: 'Sessions récentes',
+    analytics_no_data: 'Aucun point sur cette période',
+    analytics_speed_need_minute: 'Comptez au moins 1 minute dans une session pour mesurer votre vitesse',
+    analytics_speed_one_point: 'Une seule mesure pour l\'instant. Continuez pour voir votre progression.',
+    stitch_sc: 'Maille serrée (ms)',
+    stitch_hdc: 'Demi-bride (demi-B)',
+    stitch_dc: 'Bride (B)',
+    stitch_tr: 'Double bride (DB)',
+    stitch_ch: 'Maille en l\'air (ml)',
+    stitch_sl: 'Maille coulée (mc)',
 
+    // CreateProjectScreen
     create_project_title: 'Nouveau projet',
     create_project_save: 'Enregistrer',
     create_project_cancel: 'Annuler',
 
+    // EditProjectScreen
     edit_project_title: 'Modifier le projet',
     edit_project_save: 'Enregistrer',
     edit_project_cancel: 'Annuler',
 
+    // ConnectScreen
     connect_title: 'Connexion',
 
+    // PatternScreen
     pattern_title: 'Patron',
 
+    // OTPVerificationScreen
     otp_title: 'Vérifier l\'email',
 
+    // Tab labels (dynamic)
     tab_home: 'Accueil',
     tab_projects: 'Projets',
     tab_pattern: 'Modèles',
@@ -414,6 +626,7 @@ const translations = {
     tab_profile: 'Profil',
     loading: 'Chargement...',
 
+    // CreateProjectScreen
     create_project_name_label: 'Nom du projet *',
     create_project_name_placeholder: 'Ex: Écharpe d hiver',
     create_project_desc_label: 'Description',
@@ -434,6 +647,7 @@ const translations = {
     example_blanket: 'Couverture',
     example_amigurumi: 'Amigurumi',
 
+    // EditProjectScreen
     edit_project_name_label: 'Nom du projet *',
     edit_project_desc_label: 'Description',
     edit_project_target_stitches: 'Points cibles',
@@ -448,11 +662,28 @@ const translations = {
     edit_project_success: 'Projet mis à jour avec succès!',
     edit_project_delete_success: 'Projet supprimé!',
 
+    // Subproject screens
     subproject_new: 'Nouvelle partie',
     subproject_delete_title: 'Supprimer la partie',
     subproject_delete_confirm: 'Supprimer',
     subproject_delete_cancel: 'Annuler',
 
+    // General
+    error_title: 'Erreur',
+    success_title: 'Succès',
+    cancel: 'Annuler',
+    save: 'Enregistrer',
+    delete: 'Supprimer',
+    edit: 'Modifier',
+    back: 'Retour',
+    ok: 'OK',
+
+    // Web-only
+    profile_stitches: 'Points',
+    profile_feature_soon: 'Fonctionnalité à venir!',
+    profile_legal: 'Mentions légales',
+    counter_ble_placeholder: 'L’appairage de l’appareil sera ajouté dans une prochaine mise à jour.',
+    counter_battery: 'Batterie du crochet',
     web_auth_headline: 'Chaque point, compté pour vous.',
     web_auth_sub: 'Connectez votre crochet intelligent, suivez votre patron rang par rang et ne perdez plus jamais le fil.',
     web_feature_count: 'Comptage automatique des points et des rangs',
@@ -466,15 +697,7 @@ const translations = {
     web_shortcut_stitch: 'point',
     web_shortcut_row: 'rang',
     web_open: 'Ouvrir',
-
-    error_title: 'Erreur',
-    success_title: 'Succès',
-    cancel: 'Annuler',
-    save: 'Enregistrer',
-    delete: 'Supprimer',
-    edit: 'Modifier',
-    back: 'Retour',
-    ok: 'OK',
+    web_ble_unsupported: 'Le Bluetooth nécessite Chrome ou Edge sur ordinateur ou Android (HTTPS ou localhost).',
   },
 };
 

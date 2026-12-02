@@ -1,15 +1,19 @@
-import React, { useState, useEffect } from 'react';
+// src/screens/CounterScreen.js
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, StyleSheet, SafeAreaView, ScrollView,
-  TouchableOpacity, TextInput, Platform,
+  TouchableOpacity, TextInput, Alert, ActivityIndicator, Platform,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useProjects } from '../contexts/ProjectContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import LanguageToggle from '../components/LanguageToggle';
+import hookService from '../ble/SmartHookService';
+import databaseService from '../services/database/DatabaseService';
 import BatteryIndicator from '../components/BatteryIndicator';
 import useStore from '../store/useStore';
+import useEventStore, { sessionKey } from '../analytics/eventStore';
 import { useResponsive } from '../web/useResponsive';
 import { Kbd, PageHeader } from '../web/ui';
 
@@ -20,10 +24,32 @@ export default function CounterScreen() {
   const { t } = useLanguage();
   const { isDesktop } = useResponsive();
 
-  const { type, id, name: paramName, stitches: initStitches, rows: initRows } = route.params || {};
+  const {
+    type,
+    id,
+    name: paramName,
+    stitches: initStitches,
+    rows: initRows,
+    sessionId: routeSessionId,
+    projectId: parentProjectId,
+  } = route.params || {};
+
+  // Every counter change is also logged as a dashboard event (stitch history,
+  // speed, sessions, live view). Part events are attributed to the parent project
+  // (looked up if the route didn't pass it, e.g. after a browser refresh).
+  const [parentId, setParentId] = useState(type === 'project' ? id : parentProjectId);
+  useEffect(() => {
+    if (type === 'project' || parentId != null || id === undefined) return;
+    let cancelled = false;
+    getSubprojectById(id).then((sub) => { if (!cancelled && sub?.project_id != null) setParentId(sub.project_id); });
+    return () => { cancelled = true; };
+  }, [type, id, parentId]);
+
+  // Web: the counter can be opened from its URL (refresh / bookmark), without counts in the params.
   const [name, setName] = useState(paramName);
   const needsLoad = initStitches === undefined || initRows === undefined;
   const [ready, setReady] = useState(!needsLoad);
+  const readyRef = useRef(!needsLoad);
 
   const [localRows, setLocalRows] = useState(initRows || 0);
   const [localStitches, setLocalStitches] = useState(initStitches || 0);
@@ -34,11 +60,40 @@ export default function CounterScreen() {
   const [tempStitches, setTempStitches] = useState((initStitches || 0).toString());
 
   const [bleConnected, setBleConnected] = useState(false);
-  const batteryLevel = useStore((state) => state.batteryLevel);
+  const [bleConnecting, setBleConnecting] = useState(false);
+  const [connectedId, setConnectedId] = useState(null); //smart hook device id
+  const [currentSessionId, setCurrentSessionId] = useState(routeSessionId ?? null);
 
-  useEffect(() => {
-    useStore.getState().setBatteryLevel(15);
-  }, []);
+  // Latest values for callbacks registered once (Smart Hook listener).
+  const eventTargetRef = useRef({});
+  eventTargetRef.current = {
+    projectId: type === 'project' ? id : parentId,
+    subprojectId: type === 'project' ? undefined : id,
+    sessionId: sessionKey(currentSessionId) || undefined,
+  };
+  // source 'manual' = a +/- tap or key (timed: feeds speed & session time)
+  // source 'edit'   = a value typed in (only changes totals)
+  // source 'device' = a count sent by the Smart Hook
+  const logStitch = (count, source = 'manual') => {
+    const target = eventTargetRef.current;
+    if (count && readyRef.current && target.projectId != null) useEventStore.getState().recordStitch({ ...target, count, source });
+  };
+  const logRow = (count, source = 'manual') => {
+    const target = eventTargetRef.current;
+    if (count && readyRef.current && target.projectId != null) useEventStore.getState().recordRow({ ...target, count, source });
+  };
+  const stitchesRef = useRef(initStitches || 0);
+  const logStitchRef = useRef(logStitch);
+  logStitchRef.current = logStitch;
+
+  const leaveRef = useRef({
+    sessionId: null,
+    stitches: 0,
+    rows: 0,
+    bleConnected: false,
+    connectedId: null,
+  });
+  const skipAutoEndOnLeaveRef = useRef(false);
 
   useEffect(() => {
     if (!needsLoad || id === undefined) return;
@@ -49,57 +104,226 @@ export default function CounterScreen() {
       if (item) {
         setLocalRows(item.rows || 0); setTempRows(String(item.rows || 0));
         setLocalStitches(item.stitches || 0); setTempStitches(String(item.stitches || 0));
+        stitchesRef.current = item.stitches || 0;
         if (!paramName) setName(item.name);
       }
+      readyRef.current = true;
       setReady(true);
     })();
     return () => { cancelled = true; };
   }, [id, type]);
 
+  useEffect(() => { stitchesRef.current = localStitches; }, [localStitches]);
+
+  useEffect(() => {
+    leaveRef.current = {
+      sessionId: currentSessionId,
+      stitches: localStitches,
+      rows: localRows,
+      bleConnected,
+      connectedId,
+    };
+  }, [currentSessionId, localStitches, localRows, bleConnected, connectedId]);
+
+  useEffect(() => {
+    if (!currentSessionId || !ready) return;
+    useStore.getState().setActiveSession({
+      sessionId: currentSessionId,
+      type,
+      id,
+      name,
+      stitches: localStitches,
+      rows: localRows,
+      ...(type !== 'project' && parentId != null ? { projectId: parentId } : {}),
+    });
+  }, [currentSessionId, ready, type, id, name, localStitches, localRows, parentId]);
+
+  useEffect(() => {
+    return navigation.addListener('beforeRemove', () => {
+      if (skipAutoEndOnLeaveRef.current) {
+        skipAutoEndOnLeaveRef.current = false;
+        return;
+      }
+      const { bleConnected: ble, connectedId: cid } = leaveRef.current;
+      if (ble && cid) {
+        hookService.disconnect(cid);
+      }
+    });
+  }, [navigation]);
+
+  // Bluetooth useEffect
+  useEffect(() => {
+    // setting up listeners -> when new count sent, update the screen
+    hookService.setupListeners((newCount) => {
+      // The hook sends its running count for the current row; log the difference.
+      const delta = newCount - stitchesRef.current;
+      stitchesRef.current = newCount;
+      logStitchRef.current(delta, 'device');
+      setLocalStitches(newCount);
+      setTempStitches(newCount.toString());
+      save({ stitches: newCount });
+    });
+
+    return () => {
+      // Clean up listener when user leaves the screen
+      if (hookService.handlerUpdate) {
+        hookService.handlerUpdate.remove();
+      }
+    };
+  }, []);
+
+  const handleBLEConnection = async () => {
+    if (bleConnected) {
+      await hookService.disconnect(connectedId);
+      useEventStore.getState().endSession(eventTargetRef.current.projectId);
+      setBleConnected(false);
+      setConnectedId(null);
+      setIsPaused(false);
+    } else {
+      setBleConnecting(true);
+      try {
+        // find and connect to hook (opens the browser's Bluetooth picker on web)
+        const deviceId = await hookService.findAndConnect();
+        if (!deviceId) throw new Error('No device ID returned from findAndConnect');
+        setConnectedId(deviceId);
+
+        await hookService.startStreaming(deviceId);
+        await hookService.writeCountToDevice(deviceId, localStitches);
+
+        setBleConnected(true);
+      } catch (error) {
+        console.error('BLE connection error:', error);
+        if (error?.code === 'BLE_UNSUPPORTED') {
+          Alert.alert(t('error_title'), t('web_ble_unsupported'));
+        } else if (error?.name !== 'NotFoundError') {
+          // NotFoundError = the user closed the browser's device picker
+          Alert.alert(t('error_title'), 'Could not find or connect to Smart_Hook. Is it on?');
+        }
+      } finally {
+        setBleConnecting(false);
+      }
+    }
+  };
+
+  const handleTogglePause = () => {
+    const nextPauseState = !isPaused; // toggle pause
+    setIsPaused(nextPauseState);
+
+    if (nextPauseState) {
+      hookService.pause();
+    } else {
+      hookService.unpause(connectedId);
+    }
+  };
+
+  const batteryLevel = useStore((state) => state.batteryLevel);
+
+  useEffect(() => {
+    useStore.getState().setBatteryLevel(15);
+  }, []);
+
   const save = async (updates) => {
-    if (!ready) return;
+    if (!readyRef.current) return; // counts not loaded yet (web deep link)
     try {
       if (type === 'project') await updateProject(id, updates);
       else await updateSubproject(id, updates);
     } catch (e) { console.error('CounterScreen save error:', e); }
   };
 
-  const handleBack = async () => { await loadProjects(); navigation.goBack(); };
+  const leaveScreen = () => {
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('Main', { screen: 'Projects' });
+  };
+
+  const handleBack = () => {
+    leaveScreen();
+  };
 
   const handleAddRow = async () => {
     const next = localRows + 1;
-    setLocalRows(next); setTempRows(next.toString());
-    await save({ rows: next });
+    logRow(1); // the stitch count restarting at 0 is a new row, not an undo: not logged
+    setLocalRows(next);
+    setTempRows(next.toString());
+    stitchesRef.current = 0;
+    setLocalStitches(0);
+    setTempStitches('0');
+    hookService.stitch_count = 0;
+    if (bleConnected && connectedId) {
+      await hookService.writeCountToDevice(connectedId, 0);
+    }
+    await save({ rows: next, stitches: 0 });
   };
   const handleRemoveRow = async () => {
     if (localRows === 0) return;
     const next = localRows - 1;
-    setLocalRows(next); setTempRows(next.toString());
+    setLocalRows(next); setTempRows(next.toString()); logRow(-1);
     await save({ rows: next });
   };
   const handleSaveRows = async () => {
     const val = parseInt(tempRows) || 0;
+    logRow(val - localRows, 'edit');
     setLocalRows(val); setIsEditingRows(false);
     await save({ rows: val });
   };
 
   const handleAddStitch = async () => {
     const next = localStitches + 1;
-    setLocalStitches(next); setTempStitches(next.toString());
+    stitchesRef.current = next;
+    setLocalStitches(next); setTempStitches(next.toString()); logStitch(1);
     await save({ stitches: next });
   };
   const handleRemoveStitch = async () => {
     if (localStitches === 0) return;
     const next = localStitches - 1;
-    setLocalStitches(next); setTempStitches(next.toString());
+    stitchesRef.current = next;
+    setLocalStitches(next); setTempStitches(next.toString()); logStitch(-1);
     await save({ stitches: next });
   };
   const handleSaveStitches = async () => {
     const val = parseInt(tempStitches) || 0;
+    logStitch(val - localStitches, 'edit');
+    stitchesRef.current = val;
     setLocalStitches(val); setIsEditingStitches(false);
     await save({ stitches: val });
   };
 
+  const handleEndSession = () => {
+    if (!currentSessionId) return;
+    Alert.alert(
+      t('counter_end_session_confirm_title'),
+      t('counter_end_session_confirm_msg'),
+      [
+        { text: t('counter_reset_cancel'), style: 'cancel' },
+        {
+          text: t('counter_end_session'),
+          style: 'destructive',
+          onPress: async () => {
+            skipAutoEndOnLeaveRef.current = true;
+            try {
+              await databaseService.endSession(
+                currentSessionId,
+                localStitches,
+                localRows
+              );
+              setCurrentSessionId(null);
+              useStore.getState().clearActiveSession();
+              useEventStore.getState().endSession(eventTargetRef.current.projectId); // no longer live
+              if (bleConnected && connectedId) {
+                await hookService.disconnect(connectedId);
+              }
+              await loadProjects();
+              leaveScreen();
+            } catch (e) {
+              console.error('End session error:', e);
+              skipAutoEndOnLeaveRef.current = false;
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  // Web: keyboard shortcuts (desktop)
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
     const onKey = (e) => {
@@ -107,7 +331,7 @@ export default function CounterScreen() {
       const tag = (target.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || target.isContentEditable) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isEditingRows || isEditingStitches) return;
+      if (isEditingRows || isEditingStitches || !ready) return;
       if (e.key === ' ' && target.getAttribute?.('role') === 'button') return;
       switch (e.key) {
         case ' ':
@@ -128,13 +352,7 @@ export default function CounterScreen() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const toggleBleConnected = () => {
-    setBleConnected((prev) => {
-      const next = !prev;
-      if (!next) setIsPaused(false);
-      return next;
-    });
-  };
+  const bleSupported = hookService.isSupported();
 
   return (
     <SafeAreaView style={[styles.container, isDesktop && { backgroundColor: 'transparent' }]}>
@@ -159,6 +377,7 @@ export default function CounterScreen() {
           keyboardShouldPersistTaps="handled"
         >
         <View style={isDesktop ? styles.countersRow : null}>
+        {/* ROW COUNTER */}
         <View style={[styles.counterCard, isDesktop && styles.counterCardDesktop]}>
           <Text style={styles.counterTitle}>{t('counter_row')}</Text>
           <View style={styles.counterRow}>
@@ -183,7 +402,7 @@ export default function CounterScreen() {
               ) : (
                 <>
                   <Text style={styles.countNumber}>{localRows}</Text>
-                  <Text style={styles.countLabel}>{t('counter_rows')}</Text>
+                  <Text style={styles.countLabel}>{t('counter_current_row')}</Text>
                   <Text style={styles.editHint}>{t('counter_tap_edit')}</Text>
                 </>
               )}
@@ -196,6 +415,7 @@ export default function CounterScreen() {
           </View>
         </View>
 
+        {/* STITCH COUNTER */}
         <View style={[styles.counterCard, isDesktop && styles.counterCardDesktop]}>
           <Text style={styles.counterTitle}>{t('counter_stitch')}</Text>
           <View style={styles.counterRow}>
@@ -220,7 +440,7 @@ export default function CounterScreen() {
               ) : (
                 <>
                   <Text style={styles.countNumber}>{localStitches}</Text>
-                  <Text style={styles.countLabel}>{t('counter_stitches')}</Text>
+                  <Text style={styles.countLabel}>{t('counter_current_stitch')}</Text>
                   <Text style={styles.editHint}>{t('counter_tap_edit')}</Text>
                 </>
               )}
@@ -247,12 +467,39 @@ export default function CounterScreen() {
         </ScrollView>
 
         <View style={isDesktop ? styles.sideCol : styles.sideColMobile}>
+        <View style={[styles.sessionEndSection, isDesktop && styles.sideSection, isDesktop && styles.sideSectionEnd]}>
+          <TouchableOpacity
+            style={[
+              styles.sessionEndButton,
+              !currentSessionId && styles.sessionEndButtonDisabled,
+            ]}
+            onPress={handleEndSession}
+            activeOpacity={currentSessionId ? 0.88 : 1}
+            disabled={!currentSessionId}
+          >
+            <MaterialCommunityIcons
+              name="stop-circle-outline"
+              size={22}
+              color={currentSessionId ? '#c45c5c' : '#bbb'}
+            />
+            <Text
+              style={[
+                styles.sessionEndButtonText,
+                !currentSessionId && styles.sessionEndButtonTextDisabled,
+              ]}
+            >
+              {t('counter_end_session')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Pause / resume only when hook (Bluetooth) is connected */}
         {bleConnected ? (
           <View style={[styles.pauseSection, isDesktop && styles.sideSection]}>
             <View style={styles.pauseCard}>
               <TouchableOpacity
                 style={[styles.pauseMainButton, isPaused ? styles.pauseMainButtonResume : styles.pauseMainButtonPause]}
-                onPress={() => setIsPaused((p) => !p)}
+                onPress={handleTogglePause}
                 activeOpacity={0.88}
               >
                 <MaterialCommunityIcons
@@ -276,10 +523,19 @@ export default function CounterScreen() {
             </View>
             <View style={styles.bleStatusRow}>
               <View
-                style={[styles.bleStatusDot, bleConnected ? styles.bleDotOn : styles.bleDotOff]}
+                style={[
+                  styles.bleStatusDot,
+                  bleConnecting && styles.bleDotConnecting,
+                  !bleConnecting && bleConnected && styles.bleDotOn,
+                  !bleConnecting && !bleConnected && styles.bleDotOff,
+                ]}
               />
               <Text style={styles.bleStatusText}>
-                {bleConnected ? t('counter_ble_status_on') : t('counter_ble_status_off')}
+                {bleConnecting
+                  ? t('counter_ble_status_connecting')
+                  : bleConnected
+                    ? t('counter_ble_status_on')
+                    : t('counter_ble_status_off')}
               </Text>
             </View>
             {bleConnected ? (
@@ -292,15 +548,22 @@ export default function CounterScreen() {
               </View>
             ) : null}
             <TouchableOpacity
-              style={[styles.bleButton, bleConnected && styles.bleButtonSecondary]}
-              onPress={toggleBleConnected}
+              style={[
+                styles.bleButton,
+                bleConnected && styles.bleButtonSecondary,
+                bleConnecting && styles.bleButtonDisabled,
+              ]}
+              onPress={handleBLEConnection}
               activeOpacity={0.85}
+              disabled={bleConnecting}
             >
               {bleConnected ? (
                 <>
                   <MaterialCommunityIcons name="bluetooth-off" size={20} color="#555" />
                   <Text style={styles.bleButtonTextSecondary}>{t('counter_ble_disconnect')}</Text>
                 </>
+              ) : bleConnecting ? (
+                <ActivityIndicator size="small" color="#fff" />
               ) : (
                 <>
                   <MaterialCommunityIcons name="bluetooth-connect" size={20} color="#fff" />
@@ -308,7 +571,9 @@ export default function CounterScreen() {
                 </>
               )}
             </TouchableOpacity>
-            <Text style={styles.bleFootnote}>{t('counter_ble_placeholder')}</Text>
+            {!bleSupported ? (
+              <Text style={styles.bleFootnote}>{t('web_ble_unsupported')}</Text>
+            ) : null}
           </View>
         </View>
         </View>
@@ -333,6 +598,7 @@ const styles = StyleSheet.create({
   sideCol: { width: 340, paddingTop: 8 },
   sideColMobile: {},
   sideSection: { borderTopWidth: 0, backgroundColor: 'transparent', paddingHorizontal: 0, paddingTop: 0 },
+  sideSectionEnd: { alignItems: 'stretch', paddingBottom: 16 },
 
   container: { flex: 1, backgroundColor: '#F5F5F5' },
   body: { flex: 1 },
@@ -342,6 +608,47 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, fontSize: 18, fontWeight: 'bold', color: '#333', textAlign: 'center' },
   langToggle: { flexShrink: 0, minWidth: 40, alignItems: 'center', justifyContent: 'center' },
   content: { padding: 16, paddingBottom: 24, flexGrow: 1 },
+  sessionEndSection: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 8,
+    backgroundColor: '#F5F5F5',
+    borderTopWidth: 1,
+    borderTopColor: '#e8e8e8',
+    alignItems: 'center',
+  },
+  sessionEndButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    width: '100%',
+    maxWidth: 400,
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    borderRadius: 14,
+    backgroundColor: '#fff',
+    borderWidth: 1.5,
+    borderColor: '#e8b4b4',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  sessionEndButtonText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#c45c5c',
+  },
+  sessionEndButtonDisabled: {
+    borderColor: '#e8e8e8',
+    backgroundColor: '#fafafa',
+    opacity: 1,
+  },
+  sessionEndButtonTextDisabled: {
+    color: '#bbb',
+  },
   pauseSection: {
     paddingHorizontal: 16,
     paddingTop: 4,
@@ -400,6 +707,7 @@ const styles = StyleSheet.create({
   bleStatusRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
   bleStatusDot: { width: 10, height: 10, borderRadius: 5, marginRight: 10 },
   bleDotOff: { backgroundColor: '#bbb' },
+  bleDotConnecting: { backgroundColor: '#e6a336' },
   bleDotOn: { backgroundColor: '#27A37E' },
   bleStatusText: { fontSize: 15, fontWeight: '600', color: '#444', flex: 1 },
   batteryRow: { marginBottom: 14 },
@@ -416,6 +724,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#f0f0f0',
     borderWidth: 1,
     borderColor: '#ddd',
+  },
+  bleButtonDisabled: {
+    opacity: 0.85,
   },
   bleButtonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   bleButtonTextSecondary: { color: '#555', fontSize: 16, fontWeight: '700' },

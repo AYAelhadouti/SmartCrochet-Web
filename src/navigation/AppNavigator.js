@@ -1,3 +1,5 @@
+// AppNavigator.js - Version finale corrigée
+
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import LoginScreen from '../screens/LoginScreen';
@@ -12,6 +14,7 @@ import EditProjectScreen from '../screens/EditProjectScreen';
 import CreateSubprojectScreen from '../screens/Createsubprojectscreen';
 import SubprojectDetailScreen from '../screens/Subprojectdetailscreen';
 import CounterScreen from '../screens/CounterScreen';
+import SessionHistoryScreen from '../screens/SessionHistoryScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -30,6 +33,7 @@ export default function AppNavigator() {
         animation: 'slide_from_right',
       }}
     >
+      {/* Auth screens */}
       <Stack.Screen 
         name="Login" 
         component={LoginScreen} 
@@ -61,6 +65,7 @@ export default function AppNavigator() {
         }}
       />
       
+      {/* Onboarding */}
       <Stack.Screen 
         name="Onboarding" 
         component={OnboardingScreen} 
@@ -70,6 +75,7 @@ export default function AppNavigator() {
         }}
       />
       
+      {/* Main app */}
       <Stack.Screen 
         name="Main" 
         component={MainTabNavigator} 
@@ -79,6 +85,7 @@ export default function AppNavigator() {
         }}
       />
       
+      {/* Project screens */}
       <Stack.Screen 
         name="ProjectDetails" 
         component={ProjectDetailsScreen} 
@@ -106,6 +113,7 @@ export default function AppNavigator() {
         }}
       />
 
+      {/* Subproject screens */}
       <Stack.Screen 
         name="CreateSubproject" 
         component={CreateSubprojectScreen} 
@@ -122,9 +130,16 @@ export default function AppNavigator() {
         options={{ headerShown: false }}
       />
 
+      {/* Counter screen */}
       <Stack.Screen 
         name="Counter" 
         component={CounterScreen} 
+        options={{ headerShown: false }}
+      />
+
+      <Stack.Screen
+        name="SessionHistory"
+        component={SessionHistoryScreen}
         options={{ headerShown: false }}
       />
 

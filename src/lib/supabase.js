@@ -4,6 +4,7 @@ import * as Linking from 'expo-linking';
 import 'react-native-url-polyfill/auto';
 import { Platform } from 'react-native';
 
+
 const supabaseUrl = 'https://rvxrjqewpqlygbssunsb.supabase.co';
 const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2eHJqcWV3cHFseWdic3N1bnNiIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3MDk5MzIyMCwiZXhwIjoyMDg2NTY5MjIwfQ.WzooFw3AN9tzbt4i9dZ1ewp2ChphtHm56NGCaf3b224'; 
 

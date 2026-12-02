@@ -1,7 +1,8 @@
+// src/screens/ProjectsScreen.js
 import React, { useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, SafeAreaView, ScrollView,
-  TouchableOpacity, FlatList, Alert, Animated, TextInput, Pressable,
+  TouchableOpacity, Alert, Animated, TextInput, Pressable,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -9,12 +10,13 @@ import { useProjects } from '../contexts/ProjectContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import LanguageToggle from '../components/LanguageToggle';
 import Swipeable from 'react-native-gesture-handler/Swipeable';
+import { formatDateEastern } from '../lib/easternTime';
 import { useResponsive } from '../web/useResponsive';
 import { colors, radius } from '../web/theme';
 import { Button, Card, Grid, PageHeader } from '../web/ui';
 import ProjectCard from '../web/ProjectCard';
 
-const ProjectItem = ({ item, onPress, onDelete, t }) => {
+const ProjectItem = ({ item, onPress, onDelete, t, language }) => {
   const navigation = useNavigation();
   const swipeableRef = useRef(null);
   const [isSwiped, setIsSwiped] = useState(false);
@@ -50,9 +52,10 @@ const ProjectItem = ({ item, onPress, onDelete, t }) => {
       </View>
       {item.description && <Text style={styles.projectDescription} numberOfLines={2}>{item.description}</Text>}
       <View style={styles.projectStats}>
-        <View style={styles.statItem}><MaterialCommunityIcons name="needle" size={16} color="#666" /><Text style={styles.statText}>{item.stitches || 0} {t('counter_stitches').toLowerCase()}</Text></View>
-        <View style={styles.statItem}><MaterialCommunityIcons name="format-line-spacing" size={16} color="#666" /><Text style={styles.statText}>{item.rows || 0} {t('counter_rows').toLowerCase()}</Text></View>
-        <View style={styles.statItem}><MaterialCommunityIcons name="calendar" size={16} color="#666" /><Text style={styles.statText}>{(item.created_at || item.createdAt) ? new Date(item.created_at || item.createdAt).toLocaleDateString('fr-FR') : 'N/A'}</Text></View>
+        <View style={styles.statItem}>
+          <MaterialCommunityIcons name="calendar" size={16} color="#666" />
+          <Text style={styles.statText}>{item.created_at || item.createdAt ? formatDateEastern(item.created_at || item.createdAt, language) || 'N/A' : 'N/A'}</Text>
+        </View>
       </View>
     </>
   );
@@ -91,10 +94,25 @@ const ProjectItem = ({ item, onPress, onDelete, t }) => {
 export default function ProjectsScreen() {
   const navigation = useNavigation();
   const { projects, isLoading, deleteProject } = useProjects();
-  const { t } = useLanguage();
-  const { isDesktop } = useResponsive();
-  const [query, setQuery] = useState('');
+  const { t, language } = useLanguage();
   const [statusFilter, setStatusFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const { isDesktop } = useResponsive();
+
+  const filteredProjects = projects.filter((project) => {
+    if (statusFilter === 'active') return project.status === 'active';
+    if (statusFilter === 'completed') return project.status !== 'active';
+    return true;
+  });
+
+  const openFilter = () => {
+    Alert.alert(t('projects_filter_title'), null, [
+      { text: t('projects_filter_all'), onPress: () => setStatusFilter('all') },
+      { text: t('projects_status_active'), onPress: () => setStatusFilter('active') },
+      { text: t('projects_status_done'), onPress: () => setStatusFilter('completed') },
+      { text: t('projects_delete_cancel'), style: 'cancel' },
+    ]);
+  };
 
   const handleDeleteProject = async (projectId) => {
     try {
@@ -104,10 +122,12 @@ export default function ProjectsScreen() {
     } catch { Alert.alert('Error', 'An error occurred during deletion'); }
   };
 
-  const renderProjectItem = ({ item }) => (
+  const renderProjectItem = (item) => (
     <ProjectItem
+      key={String(item.id)}
       item={item}
       t={t}
+      language={language}
       onPress={() => navigation.navigate('ProjectDetail', { projectId: item.id, projectName: item.name, description: item.description, status: item.status })}
       onDelete={handleDeleteProject}
     />
@@ -115,17 +135,14 @@ export default function ProjectsScreen() {
 
   if (isDesktop) {
     const q = query.trim().toLowerCase();
-    const filtered = projects.filter((p) => {
-      const isDone = p.status === 'completed' || p.status === 'done';
-      if (statusFilter === 'active' && isDone) return false;
-      if (statusFilter === 'done' && !isDone) return false;
+    const filtered = filteredProjects.filter((p) => {
       if (!q) return true;
       return `${p.name || ''} ${p.description || ''}`.toLowerCase().includes(q);
     });
     const counts = {
       all: projects.length,
-      active: projects.filter((p) => !(p.status === 'completed' || p.status === 'done')).length,
-      done: projects.filter((p) => p.status === 'completed' || p.status === 'done').length,
+      active: projects.filter((p) => p.status === 'active').length,
+      completed: projects.filter((p) => p.status !== 'active').length,
     };
     const confirmDelete = (item) => Alert.alert(
       t('projects_delete_title'),
@@ -165,7 +182,7 @@ export default function ProjectsScreen() {
               {[
                 { key: 'all', label: t('web_filter_all') },
                 { key: 'active', label: t('projects_status_active') },
-                { key: 'done', label: t('projects_status_done') },
+                { key: 'completed', label: t('projects_status_done') },
               ].map((f) => {
                 const on = statusFilter === f.key;
                 return (
@@ -198,8 +215,9 @@ export default function ProjectsScreen() {
           </Card>
         ) : filtered.length === 0 ? (
           <Card style={styles.desktopEmpty}>
-            <MaterialCommunityIcons name="text-search" size={36} color={colors.textFaint} />
-            <Text style={[styles.desktopEmptyText, { marginTop: 10 }]}>{t('web_no_results')}</Text>
+            <MaterialCommunityIcons name={q ? 'text-search' : 'filter-outline'} size={36} color={colors.textFaint} />
+            <Text style={[styles.desktopEmptyTitle, { marginTop: 10 }]}>{q ? t('web_no_results') : t('projects_filter_empty')}</Text>
+            {!q ? <Text style={styles.desktopEmptyText}>{t('projects_filter_empty_hint')}</Text> : null}
           </Card>
         ) : (
           <Grid
@@ -221,6 +239,7 @@ export default function ProjectsScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
+      {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <MaterialCommunityIcons name="arrow-left" size={24} color="#333" />
@@ -235,11 +254,16 @@ export default function ProjectsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* Projects list */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{t('projects_title')} ({projects.length})</Text>
-            <TouchableOpacity style={styles.filterButton} onPress={() => alert('Filter')}>
-              <MaterialCommunityIcons name="filter" size={20} color="#dc267f" />
+            <Text style={styles.sectionTitle}>{t('projects_title')} ({filteredProjects.length})</Text>
+            <TouchableOpacity style={styles.filterButton} onPress={openFilter}>
+              <MaterialCommunityIcons
+                name={statusFilter === 'all' ? 'filter-outline' : 'filter'}
+                size={20}
+                color="#dc267f"
+              />
             </TouchableOpacity>
           </View>
 
@@ -248,54 +272,29 @@ export default function ProjectsScreen() {
               <MaterialCommunityIcons name="loading" size={40} color="#dc267f" />
               <Text style={styles.loadingText}>{t('projects_loading')}</Text>
             </View>
-          ) : projects.length === 0 ? (
+          ) : filteredProjects.length === 0 ? (
             <View style={styles.emptyContainer}>
               <MaterialCommunityIcons name="folder-open" size={80} color="#ddd" />
-              <Text style={styles.emptyTitle}>{t('projects_no_projects')}</Text>
-              <Text style={styles.emptyText}>{t('projects_create_first')}</Text>
-              <TouchableOpacity style={styles.createButton} onPress={() => navigation.navigate('CreateProject')}>
-                <MaterialCommunityIcons name="plus" size={20} color="#fff" />
-                <Text style={styles.createButtonText}>{t('projects_new')}</Text>
-              </TouchableOpacity>
+              <Text style={styles.emptyTitle}>{projects.length === 0 ? t('projects_no_projects') : t('projects_filter_empty')}</Text>
+              {projects.length === 0 ? (
+                <>
+                  <Text style={styles.emptyText}>{t('projects_create_first')}</Text>
+                  <TouchableOpacity style={styles.createButton} onPress={() => navigation.navigate('CreateProject')}>
+                    <MaterialCommunityIcons name="plus" size={20} color="#fff" />
+                    <Text style={styles.createButtonText}>{t('projects_new')}</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <Text style={styles.emptyText}>{t('projects_filter_empty_hint')}</Text>
+              )}
             </View>
           ) : (
-            <FlatList
-              data={projects}
-              renderItem={renderProjectItem}
-              keyExtractor={(item) => item.id}
-              scrollEnabled={false}
-              contentContainerStyle={styles.listContainer}
-              showsVerticalScrollIndicator={false}
-            />
+            <View style={styles.listContainer}>
+              {filteredProjects.map(renderProjectItem)}
+            </View>
           )}
         </View>
-
-        {projects.length > 0 && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Global Statistics</Text>
-            <View style={styles.statsCard}>
-              <View style={styles.statRow}>
-                <View style={styles.statBox}>
-                  <Text style={styles.statNumber}>{projects.reduce((total, p) => total + (p.stitches || 0), 0)}</Text>
-                  <Text style={styles.statLabel}>Total {t('counter_stitches').toLowerCase()}</Text>
-                </View>
-                <View style={styles.statBox}>
-                  <Text style={styles.statNumber}>{projects.reduce((total, p) => total + (p.rows || 0), 0)}</Text>
-                  <Text style={styles.statLabel}>Total {t('counter_rows').toLowerCase()}</Text>
-                </View>
-                <View style={styles.statBox}>
-                  <Text style={styles.statNumber}>{projects.filter(p => p.status === 'active').length}</Text>
-                  <Text style={styles.statLabel}>{t('home_stats_active')}</Text>
-                </View>
-              </View>
-            </View>
-          </View>
-        )}
       </ScrollView>
-
-      <TouchableOpacity style={styles.floatingButton} onPress={() => navigation.navigate('CreateProject')}>
-        <MaterialCommunityIcons name="plus" size={28} color="#FFF" />
-      </TouchableOpacity>
     </SafeAreaView>
   );
 }
@@ -324,7 +323,7 @@ const styles = StyleSheet.create({
   desktopEmptyText: { fontSize: 14, color: colors.textMuted, marginTop: 6, textAlign: 'center' },
 
   container: { flex: 1, backgroundColor: '#F5F5F5' },
-  scrollContent: { padding: 16, paddingBottom: 80 },
+  scrollContent: { padding: 16, paddingBottom: 24 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#EEE' },
   backButton: { padding: 8 },
   headerTitle: { fontSize: 20, fontWeight: 'bold', color: '#333', flex: 1, marginLeft: 4 },
@@ -354,10 +353,4 @@ const styles = StyleSheet.create({
   statText: { fontSize: 12, color: '#666' },
   deleteButton: { backgroundColor: '#FF6B6B', justifyContent: 'center', alignItems: 'center', width: 80, height: '100%', borderRadius: 12, marginLeft: 8 },
   deleteButtonSmall: { position: 'absolute', top: 16, right: 16, padding: 8 },
-  statsCard: { backgroundColor: '#FFF', borderRadius: 12, padding: 20, elevation: 2 },
-  statRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  statBox: { alignItems: 'center', flex: 1 },
-  statNumber: { fontSize: 24, fontWeight: 'bold', color: '#dc267f', marginBottom: 4 },
-  statLabel: { fontSize: 12, color: '#666', textAlign: 'center' },
-  floatingButton: { position: 'absolute', right: 20, bottom: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: '#dc267f', justifyContent: 'center', alignItems: 'center', elevation: 8, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8 },
 });

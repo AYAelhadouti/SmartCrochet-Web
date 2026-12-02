@@ -1,7 +1,15 @@
+// src/components/LanguageToggle.js
 import React from 'react';
 import { TouchableOpacity, Text, StyleSheet } from 'react-native';
 import { useLanguage } from '../contexts/LanguageContext';
 
+/**
+ * LanguageToggle — small pill button that switches between EN and FR.
+ *
+ * Props:
+ *   style      — optional extra style for the wrapper TouchableOpacity
+ *   dark       — set to true for white text/border (use on coloured backgrounds)
+ */
 export default function LanguageToggle({ style, dark = false }) {
   const { toggleLanguage, t } = useLanguage();
 

@@ -1,3 +1,4 @@
+// src/screens/SubprojectDetailScreen.js
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, SafeAreaView, ScrollView,
@@ -5,14 +6,19 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
+import { useRemoteRefresh, isFetchingFromCloud } from '../services/AutoBackup';
 import { useProjects } from '../contexts/ProjectContext';
 import PatternSection from '../components/PatternSection';
 import { useLanguage } from '../contexts/LanguageContext';
 import LanguageToggle from '../components/LanguageToggle';
+import { openCountingSession } from '../lib/openCountingSession';
+import useStore from '../store/useStore';
 
 export default function SubprojectDetailScreen() {
   const navigation = useNavigation();
   const route = useRoute();
+  const { t } = useLanguage();
+  const activeSession = useStore((state) => state.activeSession);
   const { getSubprojectById, updateSubproject } = useProjects();
 
   const subprojectId = route.params?.subprojectId;
@@ -21,8 +27,11 @@ export default function SubprojectDetailScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [patternRows, setPatternRows] = useState([]);
 
+  // ─── Load from DB ──────────────────────────────────────────────────────────
+
   const loadSubproject = async () => {
     setIsLoading(true);
+    let waiting = false;
     try {
       if (!subprojectId) {
         Alert.alert('Error', 'Subproject ID missing');
@@ -34,6 +43,9 @@ export default function SubprojectDetailScreen() {
         setSubproject(found);
         try { setPatternRows(JSON.parse(found.pattern_rows || '[]')); }
         catch { setPatternRows([]); }
+      } else if (isFetchingFromCloud()) {
+        // New device: the part is still being downloaded; useRemoteRefresh reloads it.
+        waiting = true;
       } else {
         Alert.alert('Error', 'Subproject not found');
         navigation.goBack();
@@ -41,12 +53,15 @@ export default function SubprojectDetailScreen() {
     } catch (e) {
       Alert.alert('Error', 'Unable to load subproject');
     } finally {
-      setIsLoading(false);
+      if (!waiting) setIsLoading(false);
     }
   };
 
   useEffect(() => { loadSubproject(); }, [subprojectId]);
   useFocusEffect(useCallback(() => { loadSubproject(); }, [subprojectId]));
+  useRemoteRefresh(() => loadSubproject()); // changes from another device
+
+  // ─── Save helper ───────────────────────────────────────────────────────────
 
   const save = async (updates) => {
     if (!subproject) return;
@@ -58,10 +73,14 @@ export default function SubprojectDetailScreen() {
     }
   };
 
+  // ─── Pattern rows ──────────────────────────────────────────────────────────
+
   const handleSavePatternRows = async (rows) => {
     setPatternRows(rows);
     await save({ patternRows: JSON.stringify(rows) });
   };
+
+  // ─── Loading / error states ────────────────────────────────────────────────
 
   if (isLoading) {
     return (
@@ -76,14 +95,18 @@ export default function SubprojectDetailScreen() {
 
   if (!subproject) return null;
 
+  const hasProgress = (subproject.stitches || 0) > 0 || (subproject.rows || 0) > 0;
   const targetStitches = subproject.target_stitches || 0;
   const progress = targetStitches > 0
     ? Math.min(100, Math.round(((subproject.stitches || 0) / targetStitches) * 100))
     : 0;
 
+  // ─── Render ────────────────────────────────────────────────────────────────
+
   return (
     <SafeAreaView style={styles.container}>
 
+      {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <MaterialCommunityIcons name="arrow-left" size={24} color="#333" />
@@ -92,23 +115,33 @@ export default function SubprojectDetailScreen() {
         <LanguageToggle />
       </View>
 
-      <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 110 }}>
 
-        <TouchableOpacity
-          style={styles.startSessionButton}
-          onPress={() => navigation.navigate('Counter', {
-            type: 'subproject',
-            id: subproject.id,
-            name: subproject.name,
-            stitches: subproject.stitches || 0,
-            rows: subproject.rows || 0,
-          })}
-        >
-          <MaterialCommunityIcons name="play-circle" size={26} color="#fff" />
-          <Text style={styles.startSessionText}>Start Session</Text>
-        </TouchableOpacity>
+        {/* ── START SESSION ── */}
+        {!activeSession ? (
+          <TouchableOpacity
+            style={styles.startSessionButton}
+            onPress={async () => {
+              const result = await openCountingSession(navigation, {
+                type: 'subproject',
+                id: subproject.id,
+                projectId: subproject.project_id,
+                name: subproject.name,
+                stitches: subproject.stitches || 0,
+                rows: subproject.rows || 0,
+              });
+              if (!result.success) {
+                Alert.alert(t('error_title'), t('counter_start_session_error'));
+              }
+            }}
+          >
+            <MaterialCommunityIcons name="play-circle" size={26} color="#fff" />
+            <Text style={styles.startSessionText}>Start Session</Text>
+          </TouchableOpacity>
+        ) : null}
 
-        {targetStitches > 0 && (
+        {/* ── PROGRESS BAR ── */}
+        {hasProgress && targetStitches > 0 && (
           <View style={styles.progressCard}>
             <View style={styles.progressHeader}>
               <Text style={styles.progressLabel}>Progress</Text>
@@ -123,37 +156,41 @@ export default function SubprojectDetailScreen() {
           </View>
         )}
 
+        {/* ── PATTERN SECTION ── */}
         <PatternSection
           patternRows={patternRows}
           onSaveRows={handleSavePatternRows}
         />
 
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>{subproject.name}</Text>
-          {subproject.description ? (
-            <Text style={styles.cardDesc}>{subproject.description}</Text>
-          ) : null}
-          <View style={styles.statsRow}>
-            <View style={styles.statBox}>
-              <Text style={styles.statNumber}>{subproject.stitches || 0}</Text>
-              <Text style={styles.statLabel}>Stitches</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statNumber}>{subproject.rows || 0}</Text>
-              <Text style={styles.statLabel}>Rows</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statNumber}>{subproject.target_stitches || '∞'}</Text>
-              <Text style={styles.statLabel}>Target</Text>
-            </View>
+        {/* ── INFO CARD ── */}
+        {(hasProgress || subproject.description || subproject.notes) ? (
+          <View style={styles.card}>
+            {hasProgress ? (
+              <Text style={styles.cardTitle}>Progress</Text>
+            ) : null}
+            {subproject.description ? (
+              <Text style={styles.cardDesc}>{subproject.description}</Text>
+            ) : null}
+            {hasProgress ? (
+              <View style={styles.statsRow}>
+                <View style={styles.statBox}>
+                  <Text style={styles.statNumber}>{subproject.stitches || 0}</Text>
+                  <Text style={styles.statLabel}>Stitch</Text>
+                </View>
+                <View style={styles.statBox}>
+                  <Text style={styles.statNumber}>{subproject.rows || 0}</Text>
+                  <Text style={styles.statLabel}>Row</Text>
+                </View>
+              </View>
+            ) : null}
+            {subproject.notes ? (
+              <View style={styles.notesSection}>
+                <Text style={styles.notesLabel}>Notes</Text>
+                <Text style={styles.notesText}>{subproject.notes}</Text>
+              </View>
+            ) : null}
           </View>
-          {subproject.notes ? (
-            <View style={styles.notesSection}>
-              <Text style={styles.notesLabel}>Notes</Text>
-              <Text style={styles.notesText}>{subproject.notes}</Text>
-            </View>
-          ) : null}
-        </View>
+        ) : null}
 
       </ScrollView>
     </SafeAreaView>

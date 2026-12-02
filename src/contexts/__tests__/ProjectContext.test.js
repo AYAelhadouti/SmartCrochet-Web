@@ -2,6 +2,11 @@ jest.mock('../AuthContext', () => ({
   useAuth: jest.fn(),
 }));
 
+jest.mock('../../services/AutoBackup', () => ({
+  __esModule: true,
+  default: { start: jest.fn(), stop: jest.fn() },
+}));
+
 jest.mock('../../services/database/DatabaseService', () => ({
   checkDatabaseStatus: jest.fn(),
   getUserProjects: jest.fn(),

@@ -13,12 +13,16 @@ import { useProjects } from '../contexts/ProjectContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import LanguageToggle from '../components/LanguageToggle';
 import * as Sharing from 'expo-sharing';
+import { formatDateEasternLong, formatDateTimeEastern } from '../lib/easternTime';
+import { restoreUserData } from '../services/BackupService';
+import autoBackup, { useBackupStatus } from '../services/AutoBackup';
+import BackupStatus from '../components/BackupStatus';
 import { useResponsive } from '../web/useResponsive';
 import { PageHeader } from '../web/ui';
 
 export default function ProfileScreen({ navigation }) {
   const { currentUser, logout, updateProfile } = useAuth();
-  const { projects } = useProjects();
+  const { projects, loadProjects } = useProjects();
   const { t, language } = useLanguage();
   const { isDesktop } = useResponsive();
   const isWeb = Platform.OS === 'web';
@@ -27,6 +31,8 @@ export default function ProfileScreen({ navigation }) {
   const [editName, setEditName] = useState('');
   const [editAvatar, setEditAvatar] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(null);
+  const lastBackupAt = useBackupStatus((s) => s.lastBackupAt);
 
   const openEditModal = () => {
     setEditName(currentUser?.name || '');
@@ -141,6 +147,61 @@ export default function ProfileScreen({ navigation }) {
     Linking.openURL('mailto:elhadoutiiaya@gmail.com');
   };
 
+  const handleBackup = () => {
+    Alert.alert(t('profile_backup_confirm_title'), t('profile_backup_confirm'), [
+      { text: t('profile_cancel'), style: 'cancel' },
+      {
+        text: t('profile_backup'),
+        onPress: async () => {
+          if (!currentUser?.id) return;
+          setBackupBusy('backup');
+          try {
+            const result = await autoBackup.backupNow();
+            if (result.success) {
+              Alert.alert(t('profile_backup'), t('profile_backup_done'));
+            } else {
+              Alert.alert('Error', result.message);
+            }
+          } catch (e) {
+            Alert.alert('Error', e.message);
+          } finally {
+            setBackupBusy(null);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleRestore = () => {
+    Alert.alert(t('profile_restore_confirm_title'), t('profile_restore_confirm'), [
+      { text: t('profile_cancel'), style: 'cancel' },
+      {
+        text: t('profile_restore'),
+        style: 'destructive',
+        onPress: async () => {
+          if (!currentUser?.id) return;
+          setBackupBusy('restore');
+          try {
+            const result = await restoreUserData(currentUser.id);
+            if (result.empty) {
+              Alert.alert(t('profile_restore'), t('profile_restore_empty'));
+            } else if (result.success) {
+              autoBackup.markRestored(result.updatedAt);
+              await loadProjects();
+              Alert.alert(t('profile_restore'), t('profile_restore_done'));
+            } else {
+              Alert.alert('Error', result.message);
+            }
+          } catch (e) {
+            Alert.alert('Error', e.message);
+          } finally {
+            setBackupBusy(null);
+          }
+        },
+      },
+    ]);
+  };
+
   const shareDb = async () => {
     try {
       const dbPath = FileSystem.documentDirectory + 'SQLite/SmartCrochetDB';
@@ -159,8 +220,8 @@ export default function ProfileScreen({ navigation }) {
   const formatDate = (dateString) => {
     if (!dateString) return t('profile_not_available');
     try {
-      const date = new Date(dateString);
-      return date.toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-US', { day: 'numeric', month: 'long', year: 'numeric' });
+      const formatted = formatDateEasternLong(dateString, language);
+      return formatted || t('profile_invalid_date');
     } catch {
       return t('profile_invalid_date');
     }
@@ -168,11 +229,12 @@ export default function ProfileScreen({ navigation }) {
 
   const calculateStats = () => {
     if (!projects || projects.length === 0)
-      return { totalProjects: 0, totalStitches: 0, completedProjects: 0 };
+      return { totalProjects: 0, ongoingProjects: 0, completedProjects: 0 };
+    const completedProjects = projects.filter(p => p.status === 'completed').length;
     return {
       totalProjects: projects.length,
-      totalStitches: projects.reduce((sum, p) => sum + (p.stitches || 0), 0),
-      completedProjects: projects.filter(p => p.status === 'completed').length,
+      ongoingProjects: projects.length - completedProjects,
+      completedProjects,
     };
   };
 
@@ -230,8 +292,8 @@ export default function ProfileScreen({ navigation }) {
                 </View>
                 <View style={styles.statDivider} />
                 <View style={styles.statItem}>
-                  <Text style={styles.statNumber}>{stats.totalStitches}</Text>
-                  <Text style={styles.statLabel}>{t('profile_stitches')}</Text>
+                  <Text style={styles.statNumber}>{stats.ongoingProjects}</Text>
+                  <Text style={styles.statLabel}>{t('profile_ongoing')}</Text>
                 </View>
                 <View style={styles.statDivider} />
                 <View style={styles.statItem}>
@@ -340,10 +402,52 @@ export default function ProfileScreen({ navigation }) {
               </TouchableOpacity>
             </View>
 
-            {!isWeb && <TouchableOpacity style={styles.exportButton} onPress={shareDb}>
-              <MaterialCommunityIcons name="database-export" size={24} color="#fff" />
-              <Text style={styles.exportButtonText}>Export SQLite Database</Text>
-            </TouchableOpacity>}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>{t('profile_data_title')}</Text>
+              <Text style={styles.backupMeta}>
+                {t('profile_last_backup')}{' '}
+                {lastBackupAt
+                  ? formatDateTimeEastern(lastBackupAt, language)
+                  : t('profile_no_backup_yet')}
+              </Text>
+              <BackupStatus style={{ paddingHorizontal: 0, marginBottom: 4 }} />
+              <Text style={styles.backupHint}>{t('profile_backup_hint')}</Text>
+              <TouchableOpacity
+                style={styles.backupButton}
+                onPress={handleBackup}
+                disabled={backupBusy != null}
+              >
+                {backupBusy === 'backup' ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <>
+                    <MaterialCommunityIcons name="cloud-upload" size={22} color="#fff" />
+                    <Text style={styles.backupButtonText}>{t('profile_backup')}</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.restoreButton}
+                onPress={handleRestore}
+                disabled={backupBusy != null}
+              >
+                {backupBusy === 'restore' ? (
+                  <ActivityIndicator color="#dc267f" />
+                ) : (
+                  <>
+                    <MaterialCommunityIcons name="cloud-download" size={22} color="#dc267f" />
+                    <Text style={styles.restoreButtonText}>{t('profile_restore')}</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+              {/* The raw SQLite file lives in browser storage on web, so the file export is native-only. */}
+              {!isWeb ? (
+                <TouchableOpacity style={styles.exportButton} onPress={shareDb} disabled={backupBusy != null}>
+                  <MaterialCommunityIcons name="database-export" size={22} color="#fff" />
+                  <Text style={styles.exportButtonText}>{t('profile_export_db')}</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
 
             {!isDesktop && (
               <>
@@ -356,9 +460,6 @@ export default function ProfileScreen({ navigation }) {
             )}
             <View style={styles.footer}>
               <Text style={styles.version}>{t('profile_version')}</Text>
-              <TouchableOpacity onPress={() => Alert.alert(t('profile_legal'), t('profile_feature_soon'))}>
-                <Text style={styles.legalLink}>{t('profile_legal')}</Text>
-              </TouchableOpacity>
             </View>
 
           </View>
@@ -481,13 +582,18 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: 14, color: '#333', fontWeight: '500' },
   verifiedBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   verifiedText: { fontSize: 14, color: '#4CAF50', fontWeight: '500' },
-  exportButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#6c757d', borderRadius: 16, padding: 20, marginBottom: 16, gap: 12, elevation: 2 },
+  backupMeta: { fontSize: 14, color: '#333', fontWeight: '600', marginBottom: 8 },
+  backupHint: { fontSize: 13, color: '#777', lineHeight: 18, marginBottom: 16 },
+  backupButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#dc267f', borderRadius: 12, paddingVertical: 14, marginBottom: 10, gap: 10 },
+  backupButtonText: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  restoreButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff', borderRadius: 12, paddingVertical: 14, marginBottom: 10, gap: 10, borderWidth: 2, borderColor: '#dc267f' },
+  restoreButtonText: { fontSize: 16, fontWeight: '700', color: '#dc267f' },
+  exportButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#6c757d', borderRadius: 12, paddingVertical: 14, gap: 10 },
   exportButtonText: { fontSize: 16, fontWeight: '600', color: '#fff' },
   logoutButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff', borderRadius: 16, padding: 20, marginBottom: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2, gap: 12 },
   logoutText: { fontSize: 18, fontWeight: '600', color: '#F44336' },
   footer: { alignItems: 'center', padding: 20 },
   version: { color: '#999', fontSize: 12, marginBottom: 8 },
-  legalLink: { color: '#dc267f', fontSize: 12, textDecorationLine: 'underline' },
 
   modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
   modalSheet: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40 },

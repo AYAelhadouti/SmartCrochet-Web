@@ -3,6 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import BackupStatus from '../components/BackupStatus';
 import Mainlogo from '../../assets/Mainlogo.png';
 import { colors, radius, shadow, SIDEBAR_WIDTH } from './theme';
 
@@ -67,6 +68,8 @@ export default function WebSidebar({ activeKey, onNavigate, onNewProject }) {
       </View>
 
       <View style={styles.spacer} />
+
+      <BackupStatus style={{ marginBottom: 6 }} />
 
       <View style={styles.langSwitch}>
         {['en', 'fr'].map((code) => {

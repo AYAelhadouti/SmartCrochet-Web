@@ -1,3 +1,4 @@
+// src/screens/ProjectDetailScreen.js
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, SafeAreaView, ScrollView,
@@ -5,16 +6,22 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
+import { useRemoteRefresh, isFetchingFromCloud } from '../services/AutoBackup';
 import { useProjects } from '../contexts/ProjectContext';
 import PatternSection from '../components/PatternSection';
 import { useLanguage } from '../contexts/LanguageContext';
 import LanguageToggle from '../components/LanguageToggle';
+import { formatDateEastern } from '../lib/easternTime';
+import { openCountingSession } from '../lib/openCountingSession';
+import useStore from '../store/useStore';
 import { useResponsive } from '../web/useResponsive';
 import { Button, PageHeader } from '../web/ui';
 
 export default function ProjectDetailScreen() {
   const navigation = useNavigation();
   const route = useRoute();
+  const { t, language } = useLanguage();
+  const activeSession = useStore((state) => state.activeSession);
   const { getProjectById, updateProject, getSubprojects, deleteSubproject } = useProjects();
 
   const [project, setProject] = useState(null);
@@ -28,8 +35,11 @@ export default function ProjectDetailScreen() {
   const projectId = route.params?.project?.id || route.params?.projectId;
   const { isDesktop } = useResponsive();
 
+  // ─── Loaders ───────────────────────────────────────────────────────────────
+
   const loadProject = async () => {
     setIsLoading(true);
+    let waiting = false;
     try {
       if (!projectId) { Alert.alert('Error', 'Project ID missing'); navigation.goBack(); return; }
       const found = await getProjectById(projectId);
@@ -37,13 +47,16 @@ export default function ProjectDetailScreen() {
         setProject(found);
         try { setPatternRows(JSON.parse(found.pattern_rows || '[]')); }
         catch { setPatternRows([]); }
+      } else if (isFetchingFromCloud()) {
+        // New device: the project is still being downloaded; useRemoteRefresh reloads it.
+        waiting = true;
       } else {
         Alert.alert('Error', 'Project not found'); navigation.goBack();
       }
     } catch (e) {
       Alert.alert('Error', 'Unable to load project');
     } finally {
-      setIsLoading(false);
+      if (!waiting) setIsLoading(false);
     }
   };
 
@@ -59,6 +72,9 @@ export default function ProjectDetailScreen() {
 
   useEffect(() => { loadProject(); }, [projectId]);
   useFocusEffect(useCallback(() => { loadProject(); loadSubprojects(); }, [projectId]));
+  useRemoteRefresh(() => { loadProject(); loadSubprojects(); }); // changes from another device
+
+  // ─── Pattern rows ──────────────────────────────────────────────────────────
 
   const handleSavePatternRows = async (rows) => {
     setPatternRows(rows);
@@ -66,6 +82,14 @@ export default function ProjectDetailScreen() {
       await updateProject(project.id, { patternRows: JSON.stringify(rows) });
     }
   };
+
+  const handleSavePatternUrl = async (url) => {
+    if (!project) return;
+    await updateProject(project.id, { patternUrl: url });
+    setProject((prev) => (prev ? { ...prev, pattern_url: url } : prev));
+  };
+
+  // ─── Subproject delete ─────────────────────────────────────────────────────
 
   const handleDeleteSubproject = (sub) => {
     Alert.alert('Delete Part', `Delete "${sub.name}"?`, [
@@ -79,6 +103,8 @@ export default function ProjectDetailScreen() {
       }
     ]);
   };
+
+  // ─── Loading / error states ────────────────────────────────────────────────
 
   if (isLoading) {
     return (
@@ -105,332 +131,216 @@ export default function ProjectDetailScreen() {
     );
   }
 
-  const targetStitches = project.target_stitches || 0;
-  const progressPercentage = targetStitches > 0
-    ? Math.min(100, Math.round(((project.stitches || 0) / targetStitches) * 100)) : 0;
+  const parentHasProgress = (project.stitches || 0) > 0 || (project.rows || 0) > 0;
+  const createdLabel = project.created_at
+    ? formatDateEastern(project.created_at, language) || 'N/A'
+    : 'N/A';
 
-  return (
-    <SafeAreaView style={[styles.container, isDesktop && { backgroundColor: 'transparent' }]}>
+  const startSession = async () => {
+    const result = await openCountingSession(navigation, {
+      type: 'project',
+      id: project.id,
+      name: project.name,
+      stitches: project.stitches || 0,
+      rows: project.rows || 0,
+    });
+    if (!result.success) {
+      Alert.alert(t('error_title'), t('counter_start_session_error'));
+    }
+  };
+  const openHistory = () => navigation.navigate('SessionHistory', {
+    projectId: project.id,
+    projectName: project.name,
+  });
+  const openEdit = () => navigation.navigate('EditProject', { projectId: project.id, projectData: project });
 
-      {isDesktop ? (
+  // ─── Sections ──────────────────────────────────────────────────────────────
+
+  const patternSection = (
+    <PatternSection
+      patternRows={patternRows}
+      onSaveRows={handleSavePatternRows}
+      patternUrl={project.pattern_url || ''}
+      onSavePatternUrl={handleSavePatternUrl}
+    />
+  );
+
+  const partsSection = (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>
+          Parts{subprojects.length > 0 ? ` (${subprojects.length})` : ''}
+        </Text>
+        <TouchableOpacity
+          style={styles.addPartButton}
+          onPress={() => navigation.navigate('CreateSubproject', { projectId: project.id, projectName: project.name })}>
+          <MaterialCommunityIcons name="plus" size={16} color="#fff" />
+          <Text style={styles.addPartButtonText}>Add Part</Text>
+        </TouchableOpacity>
+      </View>
+
+      {subprojectsLoading ? (
+        <ActivityIndicator color="#dc267f" style={{ marginVertical: 16 }} />
+      ) : subprojects.length === 0 ? (
+        <View style={styles.emptySubprojects}>
+          <MaterialCommunityIcons name="puzzle-outline" size={40} color="#ccc" />
+          <Text style={styles.emptySubprojectsText}>No parts yet</Text>
+          <Text style={styles.emptySubprojectsHint}>Break your project into parts, e.g. Arms, Head, Body...</Text>
+        </View>
+      ) : (
+        subprojects.map(sub => {
+          const subHasProgress = (sub.stitches || 0) > 0 || (sub.rows || 0) > 0;
+          const subProgress = sub.target_stitches > 0
+            ? Math.min(100, Math.round(((sub.stitches || 0) / sub.target_stitches) * 100)) : null;
+          return (
+            <TouchableOpacity
+              key={sub.id} style={styles.subprojectCard}
+              onPress={() => navigation.navigate('SubprojectDetail', { subprojectId: sub.id })}>
+              <View style={styles.subprojectCardLeft}>
+                <MaterialCommunityIcons name="puzzle" size={22} color="#dc267f" />
+                <View style={styles.subprojectInfo}>
+                  <Text style={styles.subprojectName}>{sub.name}</Text>
+                  {subHasProgress ? (
+                    <Text style={styles.subprojectStats}>
+                      stitch {sub.stitches || 0}, row {sub.rows || 0}{subProgress !== null ? ` · ${subProgress}%` : ''}
+                    </Text>
+                  ) : null}
+                  {subHasProgress && subProgress !== null && (
+                    <View style={styles.miniProgressBg}>
+                      <View style={[styles.miniProgressFill, { width: `${subProgress}%` }]} />
+                    </View>
+                  )}
+                </View>
+              </View>
+              <View style={styles.subprojectCardRight}>
+                <TouchableOpacity
+                  style={styles.deleteSubBtn}
+                  onPress={() => handleDeleteSubproject(sub)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                  <MaterialCommunityIcons name="trash-can-outline" size={18} color="#e15554" />
+                </TouchableOpacity>
+                <MaterialCommunityIcons name="chevron-right" size={22} color="#ccc" />
+              </View>
+            </TouchableOpacity>
+          );
+        })
+      )}
+    </View>
+  );
+
+  const infoCard = (
+    <View style={styles.card}>
+      {project.description ? (
+        <View style={styles.descriptionSection}>
+          <Text style={styles.cardSectionTitle}>Description</Text>
+          <Text style={styles.description}>{project.description}</Text>
+        </View>
+      ) : null}
+      <Text style={styles.createdNote}>Created {createdLabel}</Text>
+      {parentHasProgress ? (
+        <View style={styles.projectStatsSection}>
+          <Text style={styles.cardSectionTitle}>Progress</Text>
+          <View style={styles.statsRow}>
+            <View style={styles.statBox}>
+              <Text style={styles.statNumber}>{project.stitches || 0}</Text>
+              <Text style={styles.statLabel}>Stitch</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={styles.statNumber}>{project.rows || 0}</Text>
+              <Text style={styles.statLabel}>Row</Text>
+            </View>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const notesSection = project.notes?.trim() ? (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Notes</Text>
+      </View>
+      <View style={styles.notesCard}>
+        <Text style={styles.notesText}>{project.notes}</Text>
+      </View>
+    </View>
+  ) : null;
+
+  // ─── Render: desktop web ───────────────────────────────────────────────────
+
+  if (isDesktop) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: 'transparent' }]}>
         <View style={styles.desktopHeader}>
           <PageHeader
             title={project.name || 'Project name'}
-            subtitle={project.description || null}
             onBack={() => navigation.goBack()}
             style={{ marginBottom: 0 }}
             right={(
               <>
-                <Button
-                  variant="secondary"
-                  icon="pencil-outline"
-                  label="Edit"
-                  onPress={() => navigation.navigate('EditProject', { projectId: project.id, projectData: project })}
-                />
-                <Button
-                  icon="play-circle"
-                  label="Start Session"
-                  onPress={() => navigation.navigate('Counter', {
-                    type: 'project', id: project.id, name: project.name,
-                    stitches: project.stitches || 0, rows: project.rows || 0,
-                  })}
-                />
+                <Button variant="secondary" icon="pencil-outline" label="Edit" onPress={openEdit} />
+                <Button variant="secondary" icon="history" label={t('session_history_button')} onPress={openHistory} />
+                {!activeSession ? (
+                  <Button icon="play-circle" label="Start Session" onPress={startSession} />
+                ) : null}
               </>
             )}
           />
         </View>
-      ) : (
+        <ScrollView style={[styles.content, styles.contentDesktop]} contentContainerStyle={{ paddingBottom: 110 }}>
+          <View style={styles.desktopRow}>
+            <View style={styles.desktopMain}>
+              {patternSection}
+              {partsSection}
+            </View>
+            <View style={styles.desktopSide}>
+              {infoCard}
+              {notesSection}
+            </View>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // ─── Render ────────────────────────────────────────────────────────────────
+
+  return (
+    <SafeAreaView style={styles.container}>
+
+      {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <MaterialCommunityIcons name="arrow-left" size={24} color="#333" />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>{project.name || 'Project name'}</Text>
         <View style={styles.headerRight}>
-          <TouchableOpacity style={styles.iconButton}
-            onPress={() => navigation.navigate('EditProject', { projectId: project.id, projectData: project })}>
+          <TouchableOpacity style={styles.iconButton} onPress={openEdit}>
             <MaterialCommunityIcons name="pencil" size={22} color="#dc267f" />
           </TouchableOpacity>
         </View>
       </View>
-      )}
 
-      <ScrollView style={[styles.content, isDesktop && styles.contentDesktop]} contentContainerStyle={{ paddingBottom: 40 }}>
+      <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 110 }}>
 
-        {isDesktop ? (
-          <View style={styles.desktopRow}>
-            <View style={styles.desktopMain}>
-              <PatternSection
-                patternRows={patternRows}
-                onSaveRows={handleSavePatternRows}
-              />
+        {/* ── START SESSION ── */}
+        {!activeSession ? (
+          <TouchableOpacity style={styles.startSessionButton} onPress={startSession}>
+            <MaterialCommunityIcons name="play-circle" size={26} color="#fff" />
+            <Text style={styles.startSessionText}>Start Session</Text>
+          </TouchableOpacity>
+        ) : null}
 
-              <View style={styles.section}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>
-                    Parts{subprojects.length > 0 ? ` (${subprojects.length})` : ''}
-                  </Text>
-                  <TouchableOpacity
-                    style={styles.addPartButton}
-                    onPress={() => navigation.navigate('CreateSubproject', { projectId: project.id, projectName: project.name })}>
-                    <MaterialCommunityIcons name="plus" size={16} color="#fff" />
-                    <Text style={styles.addPartButtonText}>Add Part</Text>
-                  </TouchableOpacity>
-                </View>
+        <TouchableOpacity style={styles.sessionHistoryButton} onPress={openHistory}>
+          <MaterialCommunityIcons name="history" size={22} color="#dc267f" />
+          <Text style={styles.sessionHistoryButtonText}>{t('session_history_button')}</Text>
+        </TouchableOpacity>
 
-                {subprojectsLoading ? (
-                  <ActivityIndicator color="#dc267f" style={{ marginVertical: 16 }} />
-                ) : subprojects.length === 0 ? (
-                  <View style={styles.emptySubprojects}>
-                    <MaterialCommunityIcons name="puzzle-outline" size={40} color="#ccc" />
-                    <Text style={styles.emptySubprojectsText}>No parts yet</Text>
-                    <Text style={styles.emptySubprojectsHint}>Break your project into parts, e.g. Arms, Head, Body...</Text>
-                  </View>
-                ) : (
-                  subprojects.map(sub => {
-                    const subProgress = sub.target_stitches > 0
-                      ? Math.min(100, Math.round((sub.stitches / sub.target_stitches) * 100)) : null;
-                    return (
-                      <TouchableOpacity
-                        key={sub.id} style={styles.subprojectCard}
-                        onPress={() => navigation.navigate('SubprojectDetail', { subprojectId: sub.id })}>
-                        <View style={styles.subprojectCardLeft}>
-                          <MaterialCommunityIcons name="puzzle" size={22} color="#dc267f" />
-                          <View style={styles.subprojectInfo}>
-                            <Text style={styles.subprojectName}>{sub.name}</Text>
-                            <Text style={styles.subprojectStats}>
-                              {sub.stitches} stitches · {sub.rows} rows{subProgress !== null ? ` · ${subProgress}%` : ''}
-                            </Text>
-                            {subProgress !== null && (
-                              <View style={styles.miniProgressBg}>
-                                <View style={[styles.miniProgressFill, { width: `${subProgress}%` }]} />
-                              </View>
-                            )}
-                          </View>
-                        </View>
-                        <View style={styles.subprojectCardRight}>
-                          <TouchableOpacity
-                            style={styles.deleteSubBtn}
-                            onPress={() => handleDeleteSubproject(sub)}
-                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                            <MaterialCommunityIcons name="trash-can-outline" size={18} color="#e15554" />
-                          </TouchableOpacity>
-                          <MaterialCommunityIcons name="chevron-right" size={22} color="#ccc" />
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })
-                )}
-              </View>
+        {patternSection}
+        {partsSection}
+        {infoCard}
+        {notesSection}
 
-            </View>
-            <View style={styles.desktopSide}>
-              <View style={styles.card}>
-                <View style={styles.cardHeader}>
-                  <View style={[styles.statusBadge, { backgroundColor: project.status === 'active' ? '#4CAF50' : '#FF9800' }]}>
-                    <Text style={styles.statusText}>{project.status === 'active' ? 'Active' : 'Completed'}</Text>
-                  </View>
-                  <Text style={styles.projectId}>ID: {project.id || 'N/A'}</Text>
-                </View>
-                <Text style={styles.projectName}>{project.name || 'Project name'}</Text>
-                {project.description ? (
-                  <View style={styles.descriptionSection}>
-                    <Text style={styles.cardSectionTitle}>Description</Text>
-                    <Text style={styles.description}>{project.description}</Text>
-                  </View>
-                ) : null}
-                <View style={styles.detailsGrid}>
-                  <View style={styles.detailItem}>
-                    <MaterialCommunityIcons name="calendar" size={20} color="#666" />
-                    <Text style={styles.detailLabel}>Created</Text>
-                    <Text style={styles.detailValue}>
-                      {project.created_at ? new Date(project.created_at).toLocaleDateString('fr-FR') : 'N/A'}
-                    </Text>
-                  </View>
-                  <View style={styles.detailItem}>
-                    <MaterialCommunityIcons name="progress-clock" size={20} color="#666" />
-                    <Text style={styles.detailLabel}>Progress</Text>
-                    <Text style={styles.detailValue}>{progressPercentage}%</Text>
-                  </View>
-                </View>
-                <View style={styles.projectStatsSection}>
-                  <Text style={styles.cardSectionTitle}>Statistics</Text>
-                  <View style={styles.statsRow}>
-                    <View style={styles.statBox}>
-                      <Text style={styles.statNumber}>{project.stitches || 0}</Text>
-                      <Text style={styles.statLabel}>Stitches</Text>
-                    </View>
-                    <View style={styles.statBox}>
-                      <Text style={styles.statNumber}>{project.rows || 0}</Text>
-                      <Text style={styles.statLabel}>Rows</Text>
-                    </View>
-                    <View style={styles.statBox}>
-                      <Text style={styles.statNumber}>{project.target_stitches || '∞'}</Text>
-                      <Text style={styles.statLabel}>Target</Text>
-                    </View>
-                  </View>
-                </View>
-              </View>
-
-              <View style={styles.section}>
-                <View style={styles.sectionHeader}>
-                  <Text style={styles.sectionTitle}>Notes</Text>
-                </View>
-                <View style={styles.notesCard}>
-                  {project.notes
-                    ? <Text style={styles.notesText}>{project.notes}</Text>
-                    : <>
-                        <Text style={styles.noDataText}>No notes yet</Text>
-                        <Text style={styles.hintText}>Add important notes about your project</Text>
-                      </>
-                  }
-                </View>
-              </View>
-
-            </View>
-          </View>
-        ) : (
-          <>
-            <TouchableOpacity
-              style={styles.startSessionButton}
-              onPress={() => navigation.navigate('Counter', {
-                type: 'project',
-                id: project.id,
-                name: project.name,
-                stitches: project.stitches || 0,
-                rows: project.rows || 0,
-              })}
-            >
-              <MaterialCommunityIcons name="play-circle" size={26} color="#fff" />
-              <Text style={styles.startSessionText}>Start Session</Text>
-            </TouchableOpacity>
-
-            <PatternSection
-              patternRows={patternRows}
-              onSaveRows={handleSavePatternRows}
-            />
-
-            <View style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>
-                  Parts{subprojects.length > 0 ? ` (${subprojects.length})` : ''}
-                </Text>
-                <TouchableOpacity
-                  style={styles.addPartButton}
-                  onPress={() => navigation.navigate('CreateSubproject', { projectId: project.id, projectName: project.name })}>
-                  <MaterialCommunityIcons name="plus" size={16} color="#fff" />
-                  <Text style={styles.addPartButtonText}>Add Part</Text>
-                </TouchableOpacity>
-              </View>
-
-              {subprojectsLoading ? (
-                <ActivityIndicator color="#dc267f" style={{ marginVertical: 16 }} />
-              ) : subprojects.length === 0 ? (
-                <View style={styles.emptySubprojects}>
-                  <MaterialCommunityIcons name="puzzle-outline" size={40} color="#ccc" />
-                  <Text style={styles.emptySubprojectsText}>No parts yet</Text>
-                  <Text style={styles.emptySubprojectsHint}>Break your project into parts, e.g. Arms, Head, Body...</Text>
-                </View>
-              ) : (
-                subprojects.map(sub => {
-                  const subProgress = sub.target_stitches > 0
-                    ? Math.min(100, Math.round((sub.stitches / sub.target_stitches) * 100)) : null;
-                  return (
-                    <TouchableOpacity
-                      key={sub.id} style={styles.subprojectCard}
-                      onPress={() => navigation.navigate('SubprojectDetail', { subprojectId: sub.id })}>
-                      <View style={styles.subprojectCardLeft}>
-                        <MaterialCommunityIcons name="puzzle" size={22} color="#dc267f" />
-                        <View style={styles.subprojectInfo}>
-                          <Text style={styles.subprojectName}>{sub.name}</Text>
-                          <Text style={styles.subprojectStats}>
-                            {sub.stitches} stitches · {sub.rows} rows{subProgress !== null ? ` · ${subProgress}%` : ''}
-                          </Text>
-                          {subProgress !== null && (
-                            <View style={styles.miniProgressBg}>
-                              <View style={[styles.miniProgressFill, { width: `${subProgress}%` }]} />
-                            </View>
-                          )}
-                        </View>
-                      </View>
-                      <View style={styles.subprojectCardRight}>
-                        <TouchableOpacity
-                          style={styles.deleteSubBtn}
-                          onPress={() => handleDeleteSubproject(sub)}
-                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                          <MaterialCommunityIcons name="trash-can-outline" size={18} color="#e15554" />
-                        </TouchableOpacity>
-                        <MaterialCommunityIcons name="chevron-right" size={22} color="#ccc" />
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })
-              )}
-            </View>
-
-            <View style={styles.card}>
-              <View style={styles.cardHeader}>
-                <View style={[styles.statusBadge, { backgroundColor: project.status === 'active' ? '#4CAF50' : '#FF9800' }]}>
-                  <Text style={styles.statusText}>{project.status === 'active' ? 'Active' : 'Completed'}</Text>
-                </View>
-                <Text style={styles.projectId}>ID: {project.id || 'N/A'}</Text>
-              </View>
-              <Text style={styles.projectName}>{project.name || 'Project name'}</Text>
-              {project.description ? (
-                <View style={styles.descriptionSection}>
-                  <Text style={styles.cardSectionTitle}>Description</Text>
-                  <Text style={styles.description}>{project.description}</Text>
-                </View>
-              ) : null}
-              <View style={styles.detailsGrid}>
-                <View style={styles.detailItem}>
-                  <MaterialCommunityIcons name="calendar" size={20} color="#666" />
-                  <Text style={styles.detailLabel}>Created</Text>
-                  <Text style={styles.detailValue}>
-                    {project.created_at ? new Date(project.created_at).toLocaleDateString('fr-FR') : 'N/A'}
-                  </Text>
-                </View>
-                <View style={styles.detailItem}>
-                  <MaterialCommunityIcons name="progress-clock" size={20} color="#666" />
-                  <Text style={styles.detailLabel}>Progress</Text>
-                  <Text style={styles.detailValue}>{progressPercentage}%</Text>
-                </View>
-              </View>
-              <View style={styles.projectStatsSection}>
-                <Text style={styles.cardSectionTitle}>Statistics</Text>
-                <View style={styles.statsRow}>
-                  <View style={styles.statBox}>
-                    <Text style={styles.statNumber}>{project.stitches || 0}</Text>
-                    <Text style={styles.statLabel}>Stitches</Text>
-                  </View>
-                  <View style={styles.statBox}>
-                    <Text style={styles.statNumber}>{project.rows || 0}</Text>
-                    <Text style={styles.statLabel}>Rows</Text>
-                  </View>
-                  <View style={styles.statBox}>
-                    <Text style={styles.statNumber}>{project.target_stitches || '∞'}</Text>
-                    <Text style={styles.statLabel}>Target</Text>
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Notes</Text>
-              </View>
-              <View style={styles.notesCard}>
-                {project.notes
-                  ? <Text style={styles.notesText}>{project.notes}</Text>
-                  : <>
-                      <Text style={styles.noDataText}>No notes yet</Text>
-                      <Text style={styles.hintText}>Add important notes about your project</Text>
-                    </>
-                }
-              </View>
-            </View>
-
-          </>
-        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -442,7 +352,6 @@ const styles = StyleSheet.create({
   desktopRow: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
   desktopMain: { flex: 1.6, minWidth: 0 },
   desktopSide: { flex: 1, minWidth: 300 },
-
   container: { flex: 1, backgroundColor: '#F5F5F5' },
   startSessionButton: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
@@ -451,6 +360,19 @@ const styles = StyleSheet.create({
     shadowColor: '#dc267f', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4,
   },
   startSessionText: { color: '#fff', fontSize: 17, fontWeight: 'bold' },
+  sessionHistoryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: '#fff',
+    borderRadius: 14,
+    paddingVertical: 14,
+    marginBottom: 20,
+    borderWidth: 2,
+    borderColor: '#dc267f',
+  },
+  sessionHistoryButtonText: { color: '#dc267f', fontSize: 16, fontWeight: '700' },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   loadingText: { marginTop: 16, fontSize: 16, color: '#666' },
   errorContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
@@ -545,19 +467,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFF', borderRadius: 12, padding: 20, marginBottom: 20,
     shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3,
   },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
-  statusBadge: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 },
-  statusText: { color: '#FFF', fontSize: 12, fontWeight: '600' },
-  projectId: { fontSize: 12, color: '#666' },
-  projectName: { fontSize: 24, fontWeight: 'bold', color: '#333', marginBottom: 16 },
-  descriptionSection: { marginBottom: 20, paddingBottom: 20, borderBottomWidth: 1, borderBottomColor: '#F0F0F0' },
+  descriptionSection: { marginBottom: 16 },
   cardSectionTitle: { fontSize: 16, fontWeight: '600', color: '#333', marginBottom: 12 },
   description: { fontSize: 14, color: '#666', lineHeight: 20 },
-  detailsGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 20 },
-  detailItem: { width: '48%', backgroundColor: '#F8F9FA', borderRadius: 8, padding: 12, marginBottom: 12, alignItems: 'center' },
-  detailLabel: { fontSize: 12, color: '#666', marginTop: 6, marginBottom: 4 },
-  detailValue: { fontSize: 14, fontWeight: '600', color: '#333' },
-  projectStatsSection: { paddingTop: 20, borderTopWidth: 1, borderTopColor: '#F0F0F0' },
+  createdNote: { fontSize: 14, color: '#666' },
+  projectStatsSection: { marginTop: 20, paddingTop: 20, borderTopWidth: 1, borderTopColor: '#F0F0F0' },
   statsRow: { flexDirection: 'row', justifyContent: 'space-around' },
   statBox: { alignItems: 'center' },
   statNumber: { fontSize: 28, fontWeight: 'bold', color: '#dc267f' },
@@ -567,6 +481,4 @@ const styles = StyleSheet.create({
     shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 2, elevation: 2,
   },
   notesText: { fontSize: 14, color: '#333', lineHeight: 20 },
-  noDataText: { fontSize: 16, color: '#999', marginBottom: 8, textAlign: 'center' },
-  hintText: { fontSize: 12, color: '#CCC', textAlign: 'center' },
 });
